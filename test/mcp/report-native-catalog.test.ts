@@ -5,6 +5,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import { afterEach, describe, expect, it } from 'vitest'
 
+import manifest from '../../package.json' with { type: 'json' }
 import { createKledoHttpGateway } from '../../src/kledo/http-gateway.js'
 import { createKledoMcpServer } from '../../src/server/create-server.js'
 
@@ -16,12 +17,18 @@ describe('kledo_report native non-paginated catalog', () => {
   })
 
   it('maps every non-paginated public report to its exact allowlisted GET endpoint', async () => {
-    const requests: Array<{ method?: string; url?: string; authorization?: string }> = []
+    const requests: Array<{
+      method?: string
+      url?: string
+      authorization?: string
+      userAgent?: string
+    }> = []
     const upstream = createServer((request, response) => {
       requests.push({
         method: request.method,
         url: request.url,
         authorization: request.headers.authorization,
+        userAgent: request.headers['user-agent'],
       })
       response.setHeader('content-type', 'application/json')
       response.end(
@@ -133,6 +140,7 @@ describe('kledo_report native non-paginated catalog', () => {
         method: 'GET',
         url: testCase.url,
         authorization: 'Bearer fixture-secret',
+        userAgent: `${manifest.name}/${manifest.version}`,
       })),
     )
   })

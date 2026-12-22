@@ -3,7 +3,12 @@ import { resolve } from 'node:path'
 
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
+import { SERVER_INFO_META_KEY } from '@modelcontextprotocol/server'
 import { afterEach, describe, expect, it } from 'vitest'
+
+import manifest from '../../package.json' with { type: 'json' }
+
+const expectedServer = { name: manifest.name, version: manifest.version }
 
 describe('packaged stdio executable', () => {
   const closeables: Array<{ close(): Promise<void> }> = []
@@ -34,8 +39,9 @@ describe('packaged stdio executable', () => {
     closeables.push(client, transport)
 
     await client.connect(transport)
-    const { tools } = await client.listTools()
+    const { tools, _meta } = await client.listTools()
 
+    expect(_meta?.[SERVER_INFO_META_KEY]).toMatchObject(expectedServer)
     expect(tools.map(({ name }) => name)).toEqual([
       'kledo_get',
       'kledo_query',
@@ -95,7 +101,7 @@ describe('packaged stdio executable', () => {
 
     expect(responses.find(({ id }) => id === 1)).toMatchObject({
       id: 1,
-      result: { protocolVersion: '2025-06-18' },
+      result: { protocolVersion: '2025-06-18', serverInfo: expectedServer },
     })
     expect(responses.find(({ id }) => id === 2)?.result?.tools?.map(({ name }) => name)).toEqual([
       'kledo_get',

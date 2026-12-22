@@ -18,6 +18,7 @@ import {
   identityEntityTypes,
   type IdentityEntityType,
 } from '../identity/tenant-identity-catalog.js'
+import { KLEDO_MCP_USER_AGENT } from '../package-info.js'
 import {
   decimalSchema,
   documentsNeedSalespersonNames,
@@ -1501,7 +1502,7 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
           headers: {
             accept,
             authorization: `Bearer ${token}`,
-            'user-agent': 'kledo-mcp/0.1.0',
+            'user-agent': KLEDO_MCP_USER_AGENT,
           },
           redirect: 'error',
           signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal,
