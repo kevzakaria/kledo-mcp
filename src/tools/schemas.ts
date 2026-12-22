@@ -32,6 +32,7 @@ export const kledoReportNameSchema = z.enum([
   'balance_sheet',
   'profit_loss',
   'cash_flow',
+  'expense_cash_out',
   'aged_receivable',
   'receivable_by_invoice',
   'aged_payable',
@@ -352,6 +353,7 @@ export const kledoReportInputSchema = z.discriminatedUnion('report', [
       method: z.enum(['direct', 'indirect']).default('indirect'),
     })
     .strict(),
+  z.object({ report: z.literal('expense_cash_out'), period: periodSchema }).strict(),
   z
     .object({
       report: z.literal('aged_receivable'),
@@ -1056,9 +1058,44 @@ export const kledoGetOutputSchema = z
   })
   .strict()
 
+const expenseCashOutOutputSchema = z
+  .object({
+    report: z.literal('expense_cash_out'),
+    parameters: z.object({ period: periodSchema }).strict(),
+    data: z.object({
+      accountCount: z.number().int().positive(),
+      excludedInvalidCount: z.number().int().nonnegative(),
+      eventCount: z.number().int().nonnegative(),
+      total: normalizedMoneyOutputSchema,
+      events: z.array(z.object({
+        id: idSchema,
+        transactionDate: isoDateSchema,
+        bankAccountId: idSchema,
+        statusId: idSchema,
+        bankStatementLinked: z.boolean().nullable(),
+        amount: normalizedMoneyOutputSchema,
+        allocations: z.array(z.object({
+          expenseId: idSchema,
+          documentNumber: z.string().nullable(),
+          expenseDate: isoDateSchema,
+          amount: normalizedMoneyOutputSchema,
+        }).strict()).min(1),
+      }).strict()).max(100),
+    }).strict(),
+    provenance: z.object({
+      ledger: z.literal('/finance/bankTrans'),
+      dateBasis: z.literal('trans_date'),
+      transactionTypeId: z.literal('15'),
+      allocationSource: z.literal('/finance/expenses/{id}.transactions'),
+    }).strict(),
+    meta: resultMetaSchema.extend({ source: z.literal('kledo_semantic_adapter') }),
+  })
+  .strict()
+
 const otherKledoReportOutputSchema = z
   .object({
     report: kledoReportNameSchema.exclude([
+      'expense_cash_out',
       'sales_by_person',
       'sales_order_kpi',
       'dormant_customers',
@@ -1073,6 +1110,7 @@ const otherKledoReportOutputSchema = z
   .strict()
 
 export const kledoReportOutputSchema = z.discriminatedUnion('report', [
+  expenseCashOutOutputSchema,
   salesByPersonReportOutputSchema,
   salesOrderKpiReportOutputSchema,
   dormantCustomersReportOutputSchema,

@@ -92,6 +92,10 @@ npm run build
 Tests must use the local fixture adapter or a loopback HTTP fixture. Ordinary
 pull-request tests must never call a live Kledo tenant.
 
+The [expense reconciliation check](docs/reconcile-expenses.md) uses synthetic
+data in CI. Its separate live command requires an independent UI snapshot and
+explicit opt-in.
+
 ## Design and safety requirements
 
 - Keep all MCP tools read-only, idempotent, bounded, and backed by explicit

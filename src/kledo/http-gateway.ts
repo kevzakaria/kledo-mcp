@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 
 import { z } from 'zod'
 
+import { expenseBaseCurrencyCode } from '../config.js'
 import { addDecimals, compareDecimals, decimalString } from '../domain/decimal.js'
 import {
   documentLifecycleRank,
@@ -17,6 +18,7 @@ import {
   identityEntityTypes,
   type IdentityEntityType,
 } from '../identity/tenant-identity-catalog.js'
+import { KLEDO_MCP_USER_AGENT } from '../package-info.js'
 import {
   decimalSchema,
   documentsNeedSalespersonNames,
@@ -29,6 +31,7 @@ import {
   transactionIncludeEntities,
 } from './entities.js'
 import { errorForHttpStatus, KledoError } from './errors.js'
+import { expenseCashOut } from './expense-cash-out.js'
 import {
   KLEDO_DOCUMENT_RESOURCE,
   type KledoGateway,
@@ -625,6 +628,7 @@ function parseJsonWithExactNumbers(text: string): unknown {
 }
 
 export interface CreateKledoHttpGatewayOptions {
+  expenseBaseCurrency?: string
   baseUrl: URL
   token: string
   tenant?: string
@@ -1292,6 +1296,7 @@ function oneId(values: string[] | undefined, field: string): string | undefined 
 }
 
 export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): KledoHttpGateway {
+  const expenseBaseCurrency = expenseBaseCurrencyCode(options.expenseBaseCurrency)
   const baseUrl = normalizedBaseUrl(options.baseUrl)
   const token = options.token.replace(/^Bearer\s+/i, '').trim()
   assertBaseUrl(baseUrl, options.allowInsecureLoopback === true)
@@ -1497,7 +1502,7 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
           headers: {
             accept,
             authorization: `Bearer ${token}`,
-            'user-agent': 'kledo-mcp/0.1.0',
+            'user-agent': KLEDO_MCP_USER_AGENT,
           },
           redirect: 'error',
           signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal,
@@ -2266,7 +2271,10 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
         }
       }
       const items: Array<Record<string, JsonValue>> = rawItems.map((item) =>
-        projectQueryItem(input, normalizeEntityItem(input.entity, item, { currentUserNames })),
+        projectQueryItem(
+          input,
+          normalizeEntityItem(input.entity, item, { currentUserNames, expenseBaseCurrency }),
+        ),
       )
       const canContinue = hasMore && definition.pagination === 'page'
 
@@ -2443,12 +2451,15 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
               includes.has('line_items')
                 ? await unitNamesForLineItems(envelope.data, signal)
                 : undefined,
+              input.entity === 'expense' ? { expenseBaseCurrency } : undefined,
             )
           : { lineItems: [], relations: [] }
         const selectedItems = extras.lineItems.slice(0, input.lineItemLimit)
         const omittedCount = extras.lineItems.length - selectedItems.length
 
-        const normalizedRecord = normalizeEntityItem(input.entity, envelope.data)
+        const normalizedRecord = normalizeEntityItem(input.entity, envelope.data, {
+          expenseBaseCurrency,
+        })
 
         return {
           entity: input.entity,
@@ -2653,6 +2664,52 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
             parameters.comparePeriod = input.comparePeriod
           }
           break
+        }
+        case 'expense_cash_out': {
+          const data = await expenseCashOut(
+            input.period,
+            async (resource, params, page) => {
+              const url = new URL(resource, baseUrl)
+              params.set('per_page', '100')
+              params.set('page', String(page))
+              url.search = params.toString()
+              const body = await requestJson(url, signal)
+              const result = rawEntityPageEnvelopeSchema.parse(body).data
+              if (result.current_page !== page || result.per_page !== 100) {
+                throw new KledoError('SCHEMA_MISMATCH', 'Unexpected expense cash out page')
+              }
+              assertConsistentPagination(result)
+              return result
+            },
+            async (resource, id) => {
+              const body = await requestJson(new URL(`${resource}/${id}`, baseUrl), signal)
+              return rawEntityDetailEnvelopeSchema.parse(body).data
+            },
+            expenseBaseCurrency,
+          )
+          const warnings = ['Kledo ledger entries alone do not prove bank settlement.']
+          if (data.eventCount && data.total.currency === null) {
+            warnings.push('Kledo did not specify a currency code. Verify it before labeling amounts.')
+          }
+          if (data.excludedInvalidCount) warnings.push('Invalid ledger entries were excluded.')
+          return kledoReportOutputSchema.parse({
+            report: input.report,
+            parameters: { period: input.period },
+            data,
+            provenance: {
+              ledger: '/finance/bankTrans',
+              dateBasis: 'trans_date',
+              transactionTypeId: '15',
+              allocationSource: '/finance/expenses/{id}.transactions',
+            },
+            meta: {
+              fetchedAt: now().toISOString(),
+              ...(options.tenant ? { tenant: options.tenant } : {}),
+              source: 'kledo_semantic_adapter',
+              complete: true,
+              warnings,
+            },
+          })
         }
         case 'cash_flow': {
           if (!input.period) invalid('cash_flow requires period')

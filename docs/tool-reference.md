@@ -13,6 +13,41 @@ Important inputs include `entity`, optional `search`, bounded filters and sort
 keys, optional selected fields, `pageSize` with a default of 20 and maximum of
 100, and an opaque continuation `cursor`.
 
+### Expense documents
+
+To find expenses booked during a period, call `kledo_query` with these arguments.
+
+```json
+{
+  "entity": "expense",
+  "filters": [
+    { "field": "transactionDate", "op": "between", "value": { "from": "2026-08-01", "to": "2026-08-31" } }
+  ],
+  "fields": ["reference", "transactionDate", "paymentState", "total", "remaining"],
+  "pageSize": 20
+}
+```
+
+The server reads `GET /finance/expenses`. To reproduce the UI's **Tanggal
+Pembayaran** view, **replace** `transactionDate` with `paymentDate` in the
+example and clear **Tanggal Transaksi** and **Tanggal Pelunasan** in the UI.
+The first filter sends `date_from` and `date_to`. The second sends
+`payment_date_from` and `payment_date_to`. Combining the two can exclude
+older documents. Use `paymentDate` only as a filter for expenses.
+
+Use `reference` for the displayed Document Number. To get expense detail,
+pass the returned `id` to `kledo_get`. When both total and remaining are
+present, `paymentState` is `paid` for a nonpositive balance, `unpaid` for a
+positive balance at least as large as the total, and `partially_paid`
+otherwise. These are balances at retrieval time. A historical date filter
+does not reconstruct a past closing balance.
+
+Repeat the same query with `cursor` set to `pageInfo.nextCursor` while
+`pageInfo.hasMore` is true. Check the final `meta.complete` and compare
+the number of unique records with `pageInfo.total`. A failed request
+cannot establish a zero balance. For dated cash movements, use
+[`expense_cash_out`](#expense-payments).
+
 ## `kledo_get`
 
 Retrieves one normalized record using exactly one locator:
@@ -117,6 +152,50 @@ array. The adapter validates and locally paginates that array, maps
 rather than product quantity, and returns the reported commission as a separate
 money value.
 
+### Expense payments
+
+Use `kledo_report` with `expense_cash_out` to find expense payments recorded
+in the cash and bank ledger during an inclusive period.
+
+```json
+{
+  "report": "expense_cash_out",
+  "period": { "from": "2026-08-01", "to": "2026-08-31" }
+}
+```
+
+An expense booked in July may have a first instalment in July and a second
+one in August. The August report counts only the August payment, even if the
+expense list's `paymentDate` filter omits that document. The document's
+`trans_date` dates the expense, `payment_date` can describe an earlier payment,
+and `paid_date` concerns settlement. Only the ledger event's `trans_date`
+determines inclusion. For unpaid balances use `kledo_query` on `expense`.
+
+The report covers the visible cash and bank accounts, including archived
+accounts. It follows all pages of type 15 (Pembayaran Biaya), matches each
+valid debit to its bank detail and checks its allocations against the
+corresponding expense transactions. The total is the positive magnitude
+of those debits, summed before rounding. Split allocations belong to one
+event. Adding their amounts to the event total would double count them.
+Other outflows such as supplier invoice payments and transfers are outside
+this report.
+
+Check `data.excludedInvalidCount`, `meta.warnings` and each event's
+`bankStatementLinked`. A linked statement is evidence of a link only.
+Use independent statement evidence before claiming bank settlement.
+Expense queries, details and payment events prefer explicit currency codes.
+For unlabelled expenses, the optional [tenant setting](configuration.md)
+`KLEDO_EXPENSE_BASE_CURRENCY` applies only to currency ID zero with a unit
+rate and no conflicting currency source. Zero alone gives no ISO code.
+An unknown currency code stays null. The report accepts a single currency
+ID at unit exchange rates. It refuses incompatible currencies, unknown
+payment states, unexpected credits, duplicate IDs and inconsistent evidence.
+It limits one run to 100 accounts, 100 valid payments, 100 allocations per
+payment and 250 logical upstream reads. A limit or incomplete page fails the
+report without a partial total. Shorten the period for high-volume ledgers.
+
+### Other reports
+
 Use `sales_order_kpi` for Sales Order deal intake over an inclusive
 transaction-date period, optionally filtered by exact salesperson ID or name.
 It fixes transaction type to Sales Order (`6`) and the booked status set to
@@ -203,6 +282,11 @@ inspectable.
 | Warehouse | `warehouse` | Yes |
 | Unit | `unit` | No detail endpoint |
 
+For expenses, Kledo can return a contact summary with the ID on the expense
+itself. Both `kledo_query` and `kledo_get` use `contact.id` when present and
+fall back to the same expense's `contact_id`. If the contact is absent or
+neither ID is available, `party` is `null`. Malformed IDs still fail validation.
+
 Sales Invoice and Sales Order query and detail records include `salesPerson`
 (`id` plus a nullable `name`) and sanitized `tags` (`id` and `name` only; any
 other Kledo tag fields, such as color or ownership metadata, are stripped).
@@ -229,6 +313,7 @@ with `SCHEMA_MISMATCH`, the same as any other unexpected field shape.
 - `balance_sheet`
 - `profit_loss`
 - `cash_flow`
+- `expense_cash_out`
 - `aged_receivable`
 - `receivable_by_invoice`
 - `aged_payable`
@@ -248,6 +333,8 @@ The MCP client chooses a tool. Users do not need to know Kledo endpoint names.
 
 | User question | Expected tool |
 | --- | --- |
+| "What remains unpaid on expenses booked in August?" | `kledo_query` on `expense` filtered by `transactionDate` |
+| "How much was paid out for expenses in August, including instalments?" | `kledo_report` with `expense_cash_out` |
 | "Show the latest 20 sales invoices." | `kledo_query` |
 | "Find invoices for PT Maju Jaya." | `kledo_query` |
 | "Is INV/FIXTURE/462 paid, and when was it last updated?" | `kledo_get` by `documentNumber`, with `payment_events` when payment history is needed |
@@ -270,7 +357,8 @@ instead of presenting them as company totals.
 
 ## Current implementation status
 
-Version `0.1.0` implements the complete catalog above:
+The catalog describes this source checkout. Check the connected server's
+`tools/list` schemas for the entities and reports supported by an installed build.
 
 - `kledo_query` routes all 15 entities through explicit GET paths, bounded
   pages, signed query-bound cursors where Kledo documents continuation,
@@ -294,7 +382,7 @@ Version `0.1.0` implements the complete catalog above:
   Sales Invoice only;
 - Sales Invoice can opt into one bounded embedded PDF resource with safe
   metadata; the opaque upstream print locator is never returned or logged;
-- `kledo_report` routes 12 native reports plus the `sales_order_kpi`,
+- `kledo_report` routes 12 native reports plus the `expense_cash_out`, `sales_order_kpi`,
   `dormant_customers`, `receivable_by_invoice`, and `item_price_analysis`
   semantic adapters;
 - paginated reports return signed cursors and non-paginated statements are never
@@ -303,7 +391,7 @@ Version `0.1.0` implements the complete catalog above:
   money as decimal strings.
 
 Most native report payloads remain Kledo-shaped JSON because the public OpenAPI
-document does not define their internal rows. `sales_by_person`,
+document does not define their internal rows. `sales_by_person`, `expense_cash_out`,
 `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and `item_price_analysis` are
 strictly validated adapters.
 The dormancy adapter fully consumes two bounded `incomePerCustomer` windows,

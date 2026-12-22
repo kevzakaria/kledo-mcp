@@ -2,15 +2,14 @@
 
 ## Supported versions
 
-Kledo MCP is currently a `0.x` preview. Before the first package release,
-security fixes are applied on `main`. After publication, fixes are applied to
-the latest published minor release only.
+Kledo MCP is a `0.x` preview. Security fixes target the latest published
+minor release. Check the [npm package versions](https://www.npmjs.com/package/kledo-mcp?activeTab=versions)
+to identify the supported release line.
 
 | Version | Supported |
 | --- | --- |
-| `main` before the first release | Yes |
-| Latest published `0.1.x` | Yes |
-| Older versions | No |
+| Latest published minor release | Yes |
+| Older minor releases | No |
 
 ## Reporting a vulnerability
 

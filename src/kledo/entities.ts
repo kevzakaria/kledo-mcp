@@ -78,6 +78,21 @@ const rawDocumentSchema = z
   })
   .passthrough()
 
+// Expense lists can put the ID on the document and only names in contact.
+// Resolve it per row before field projection, without weakening other documents.
+const rawExpenseSchema = rawDocumentSchema
+  .extend({
+    contact_id: exactIdSchema.nullish(),
+    contact: rawContactSchema.extend({ id: exactIdSchema.nullish() }).nullish(),
+  })
+  .transform(({ contact, ...expense }) => {
+    const contactId = contact?.id ?? expense.contact_id
+    return {
+      ...expense,
+      contact: contact && contactId != null ? { ...contact, id: contactId } : null,
+    }
+  })
+
 const rawContactRecordSchema = rawContactSchema.extend({
   group_id: exactIdSchema.nullable().optional(),
   type_ids: z.array(exactIdSchema).optional(),
@@ -351,6 +366,39 @@ function currencyMetadata(source: unknown): CurrencyMetadata {
   }
 }
 
+const supportedExpenseCodes = new Set(Intl.supportedValuesOf('currency'))
+
+// Kledo uses 0 as a base-currency marker. Only an operator who has verified
+// this tenant can supply its ISO code. Rate 1 alone is never sufficient.
+export function expenseCurrency(source: Record<string, unknown>, base?: string) {
+  const metadata = currencyMetadata(source)
+  const nested = source.currency
+  const directCode = currencyCode(source.currency_code)
+  const { code: nestedCode, id: nestedId } = currencyMetadata({ currency: nested })
+  const conflict =
+    (metadata.code != null && !supportedExpenseCodes.has(metadata.code)) ||
+    (directCode != null && nestedCode != null && directCode !== nestedCode) ||
+    (source.currency_id != null && nestedId != null && String(source.currency_id) !== nestedId)
+  const rate = decimalSchema.safeParse(source.currency_rate)
+  const isBase =
+    (source.currency_id === 0 || source.currency_id === '0') &&
+    (source.currency_source_id == null ||
+      source.currency_source_id === 0 ||
+      source.currency_source_id === '0') &&
+    source.currency_source == null &&
+    source.currency_code == null &&
+    source.currency_name == null &&
+    nested == null &&
+    rate.success &&
+    compareDecimals(decimalString(rate.data), '1') === 0
+  return {
+    currency_id: metadata.id === '0' ? undefined : metadata.id,
+    currency_code: conflict ? undefined : metadata.code ?? (isBase ? base : undefined),
+    currency_name: conflict ? undefined : metadata.name,
+    conflict,
+  }
+}
+
 export function normalizeMoney(
   value: unknown,
   source?: unknown,
@@ -443,6 +491,7 @@ export function documentsNeedSalespersonNames(
 }
 
 export type NormalizeEntityOptions = {
+  expenseBaseCurrency?: string
   /** Current Kledo user names by id, used to name the salesperson. */
   currentUserNames?: ReadonlyMap<string, string>
 }
@@ -452,7 +501,7 @@ function normalizeDocument(
   value: unknown,
   options: NormalizeEntityOptions = {},
 ): Record<string, JsonValue> {
-  const document = rawDocumentSchema.parse(value)
+  const document = entity === 'expense' ? rawExpenseSchema.parse(value) : rawDocumentSchema.parse(value)
   const result: Record<string, JsonValue> = {
     kind: entity,
     id: id(document.id),
@@ -469,11 +518,13 @@ function normalizeDocument(
   if (documentsWithSalesMetadata[entity]) {
     Object.assign(result, normalizeSalesMetadata(value, options.currentUserNames))
   }
+  const moneySource =
+    entity === 'expense' ? expenseCurrency(document, options.expenseBaseCurrency) : document
   if (document.amount_after_tax !== null && document.amount_after_tax !== undefined) {
-    result.total = normalizeMoney(document.amount_after_tax, document)
+    result.total = normalizeMoney(document.amount_after_tax, moneySource)
   }
   if (document.due !== null && document.due !== undefined) {
-    result.remaining = normalizeMoney(document.due, document)
+    result.remaining = normalizeMoney(document.due, moneySource)
     if (document.amount_after_tax !== null && document.amount_after_tax !== undefined) {
       const total = decimalString(document.amount_after_tax)
       const remaining = decimalString(document.due)
@@ -486,7 +537,7 @@ function normalizeDocument(
     }
   }
   if (document.unbilled_amount !== null && document.unbilled_amount !== undefined) {
-    result.unbilled = normalizeMoney(document.unbilled_amount, document)
+    result.unbilled = normalizeMoney(document.unbilled_amount, moneySource)
   } else if (
     entity === 'sales_order' &&
     document.amount_after_tax !== null &&
@@ -608,9 +659,16 @@ export function lineItemsNeedUnitNames(value: unknown): boolean {
 export function normalizeTransactionExtras(
   value: unknown,
   unitNames?: ReadonlyMap<string, string>,
+  expenseOptions?: Pick<NormalizeEntityOptions, 'expenseBaseCurrency'>,
 ): NormalizedTransactionExtras {
   const detail = rawTransactionDetailExtrasSchema.parse(value)
+  const parent = expenseOptions ? expenseCurrency(detail, expenseOptions.expenseBaseCurrency) : detail
   const lineItems = detail.items.map((item) => {
+    const source = expenseOptions ? expenseCurrency(item, expenseOptions.expenseBaseCurrency) : item
+    const fallback =
+      expenseOptions && Object.keys(item).some((key) => key.startsWith('currency'))
+        ? undefined
+        : parent
     const normalized: Record<string, JsonValue> = {
       id: item.id === null || item.id === undefined ? null : id(item.id),
       description: item.desc ?? null,
@@ -625,16 +683,16 @@ export function normalizeTransactionExtras(
         : null,
     }
     if (item.price !== null && item.price !== undefined) {
-      normalized.unitPrice = normalizeMoney(item.price, item, detail)
+      normalized.unitPrice = normalizeMoney(item.price, source, fallback)
     }
     if (item.subtotal !== null && item.subtotal !== undefined) {
-      normalized.subtotal = normalizeMoney(item.subtotal, item, detail)
+      normalized.subtotal = normalizeMoney(item.subtotal, source, fallback)
     }
     if (item.amount_after_tax !== null && item.amount_after_tax !== undefined) {
-      normalized.total = normalizeMoney(item.amount_after_tax, item, detail)
+      normalized.total = normalizeMoney(item.amount_after_tax, source, fallback)
     }
     if (item.tax !== null && item.tax !== undefined) {
-      normalized.tax = normalizeMoney(item.tax, item, detail)
+      normalized.tax = normalizeMoney(item.tax, source, fallback)
     }
     normalized.taxRate = item.item_tax
       ? {

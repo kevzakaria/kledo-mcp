@@ -23,15 +23,16 @@
 Kledo MCP adalah jembatan
 [Model Context Protocol](https://modelcontextprotocol.io/) yang minimal dan
 read-only untuk membaca satu tenant Kledo yang dikonfigurasi oleh pengguna.
-Saat ini sengaja cuma ada tiga tool. Endpoint mentah, credential, dan detail
-pagination tidak pernah diberikan langsung ke model AI.
+Ada tiga tool. Server mengelola endpoint dan credential. Untuk mengambil
+halaman berikutnya, klien meneruskan `nextCursor` dari hasil sebelumnya.
 
 Server ini MCP-client agnostic. Runtime tidak membutuhkan browser automation,
-session aplikasi Kledo, atau model AI tertentu. Browser hanya dipakai manusia
-untuk setup credential; MCP Inspector adalah alat debugging yang opsional.
+session aplikasi Kledo, atau model AI tertentu. Browser bisa dipakai saat
+setup credential dan saat membandingkan hasil MCP dengan UI Kledo.
 
-**Status:** masih preview `0.1.x`. Kontrak tool dijaga kecil sambil bentuk
-response dan perilaku report terus dicek.
+**Status preview** · README ini mengikuti source code di branch yang dibuka.
+Cek [versi npm](https://www.npmjs.com/package/kledo-mcp?activeTab=versions)
+untuk package yang sudah terbit. Fitur di source bisa lebih baru.
 
 ## Kledo MCP dalam satu gambar
 
@@ -119,10 +120,11 @@ Pasang dan konfigurasikan kledo-mcp dari https://github.com/kevzakaria/kledo-mcp
 8. Laporkan perubahan yang dibuat, hasil pengecekan, dan command persis yang akan dijalankan klien MCP saya.
 ```
 
-Pakai secret manager lain atau ingin mengatur environment sendiri? Baca
-[panduan konfigurasi dan secret](docs/configuration.md). Server hanya membaca
-`KLEDO_API_BASE_URL`, `KLEDO_API_TOKEN`, `KLEDO_IDENTITY_CACHE`, dan
-`KLEDO_STATE_DIR` yang opsional dari environment proses.
+Server memerlukan `KLEDO_API_BASE_URL` dan `KLEDO_API_TOKEN` di environment
+proses. [Panduan konfigurasi](docs/configuration.md#environment-variables)
+mencakup secret manager, identity cache, debug, dan opsi
+`KLEDO_EXPENSE_BASE_CURRENCY`. Verifikasi base currency tenant sebelum
+mengaktifkan opsi ini. Jika bukti currency kurang, MCP mengembalikan `null`.
 
 ## Tiga tool read-only
 
@@ -136,6 +138,20 @@ Tidak ada tool untuk membuat atau mengubah record, mengganti tenant saat tool
 dipanggil, mengirim pesan, mengekspor file, atau menjalankan HTTP request bebas.
 Daftar entity, report, contoh pertanyaan, dan status implementasi ada di
 [referensi tool](docs/tool-reference.md).
+
+### Biaya dan cash out
+
+| Pertanyaan | Tool dan filter |
+| --- | --- |
+| Berapa sisa tagihan biaya yang dicatat bulan ini? | `kledo_query` untuk `expense` dengan `transactionDate`, lalu cek `paymentState` dan `remaining` |
+| Dokumen apa saja yang muncul di filter Tanggal Pembayaran? | `kledo_query` untuk `expense` dengan `paymentDate` saja. Kosongkan Tanggal Transaksi di UI |
+| Berapa pembayaran biaya yang tercatat di Kas & Bank? | `kledo_report` dengan `expense_cash_out` dan `period`, termasuk cicilan dokumen bulan sebelumnya |
+
+Total dokumen bisa berbeda dari cash out. Konfirmasi settlement bank tetap
+memerlukan bukti mutasi. Lihat [contoh query](docs/tool-reference.md#expense-documents)
+dan [cara verifikasi dari source](docs/architecture.md#expense-reconciliation).
+
+### Penjualan dan pembelian
 
 Untuk pertanyaan penjualan per salesperson, `kledo_report` memakai
 `sales_by_person`. `income_by_customer` tetap khusus untuk pengelompokan
@@ -156,8 +172,8 @@ Mapping salesperson yang masih fresh sudah dipakai untuk merutekan report
 dengan ID; jenis lain disiapkan untuk semantic routing berikutnya. Semua katalog
 bisa diisi lebih dulu dengan `npm run warmup` setelah opt-in tanpa menambah tool
 MCP baru.
-Untuk QU, SO, DO, INV, PQ, PO, PD, dan PI, user cukup menyebut nomor dokumen;
-`kledo_get` mencari exact match secara live dan menyembunyikan numeric ID Kledo.
+Untuk QU, SO, DO, INV, PQ, PO, PD, dan PI, user cukup menyebut nomor dokumen.
+`kledo_get` mencari exact match secara live dan mengembalikan ID di record.
 Nomor dokumen transaksional tidak disimpan di SQLite. Untuk Sales Invoice dan
 Purchase Invoice, `kledo_get` juga bisa mengembalikan
 lineage bertipe `QU -> SO -> DO -> INV` / `PQ -> PO -> PD -> PI` serta event
@@ -170,7 +186,7 @@ locator `print_url` tetap internal.
 
 ## Versi MCP yang dipakai
 
-Repo ini mengikuti revisi protokol MCP current,
+Repo ini menargetkan revisi protokol MCP
 [`2026-07-28`](https://modelcontextprotocol.io/specification/2026-07-28), dan
 arsitektur server MCP 2.x. Tutorial untuk `2025-11-25` atau versi lebih lama
 masih memakai handshake, jadi alur inisialisasinya memang berbeda.
@@ -180,7 +196,7 @@ Detailnya bisa dibaca di
 [panduan versioning resmi MCP](https://modelcontextprotocol.io/docs/2026-07-28/learn/versioning)
 dan [dokumen arsitektur repo](docs/architecture.md).
 
-## Rilis terbaru
+## Riwayat versi di repo
 
 Riwayat lengkap ada di [CHANGELOG.md](CHANGELOG.md).
 
@@ -217,7 +233,8 @@ invoice asli, response production mentah, local path, atau identifier privat.
 
 Untuk feature request, mulai dari pertanyaan bisnis yang belum bisa dijawab
 dengan aman. Jangan mengusulkan tool baru hanya karena endpoint Kledo tersedia.
-Baca [CONTRIBUTING.md](CONTRIBUTING.md) sebelum mulai membuat perubahan. Celah
+Baca [CONTRIBUTING.md](https://github.com/kevzakaria/kledo-mcp/blob/main/CONTRIBUTING.md)
+sebelum mulai membuat perubahan. Celah
 keamanan harus dilaporkan secara privat lewat [SECURITY.md](SECURITY.md).
 
 ## Lisensi dan merek dagang

@@ -22,15 +22,16 @@
 Kledo MCP is a minimal, read-only
 [Model Context Protocol](https://modelcontextprotocol.io/) server for querying
 one caller-configured Kledo tenant. I expose exactly three bounded tools over
-stdio and keep raw endpoints, credentials, and pagination mechanics out of the
-AI model's interface.
+stdio. The server handles endpoint selection and credentials. Clients pass
+the returned `nextCursor` to continue a paginated query.
 
 The server is MCP-client agnostic. Runtime does not require browser automation,
-a Kledo application session, or a particular AI model. A human uses the browser
-only for credential setup; MCP Inspector is optional developer tooling.
+a Kledo application session, or a particular AI model. A browser can help with
+credential setup and optional comparisons against the Kledo UI.
 
-**Status:** `0.1.x` preview. I am intentionally keeping the interface small
-while response shapes and report behavior are verified.
+**Preview** · This README describes the source on this branch. Check the
+[npm versions](https://www.npmjs.com/package/kledo-mcp?activeTab=versions)
+for published packages. Source features may be ahead of npm.
 
 ## Kledo MCP at a glance
 
@@ -59,10 +60,9 @@ Kledo's numeric IDs internally when needed.
 ## Current MCP architecture
 
 > [!NOTE]
-> I develop and test this server against the current MCP protocol revision,
+> This server targets MCP protocol revision
 > [`2026-07-28`](https://modelcontextprotocol.io/specification/2026-07-28),
-> using the MCP 2.x server architecture. The official versioning guide marked
-> this as the current revision when I last checked on 2026-08-27.
+> using the MCP 2.x server architecture.
 >
 > Older MCP guides for `2025-11-25` and earlier use a handshake-based protocol
 > architecture, so their initialization flow and server examples do not map
@@ -132,10 +132,11 @@ Install and configure kledo-mcp from https://github.com/kevzakaria/kledo-mcp.
 8. Tell me what you changed, which checks passed, and the exact command my MCP client will run.
 ```
 
-Prefer another secret manager or a manually managed environment? Read
-[configuration and secret handling](docs/configuration.md). The server only
-reads `KLEDO_API_BASE_URL`, `KLEDO_API_TOKEN`, `KLEDO_IDENTITY_CACHE`, and the
-optional `KLEDO_STATE_DIR` from its process environment.
+The server requires `KLEDO_API_BASE_URL` and `KLEDO_API_TOKEN` in its process
+environment. The [configuration guide](docs/configuration.md#environment-variables)
+covers secret managers, identity caching, diagnostics and the optional
+`KLEDO_EXPENSE_BASE_CURRENCY`. Verify the tenant's base currency before
+enabling this setting. Insufficient currency evidence leaves the code `null`.
 
 ## Three read-only tools
 
@@ -149,6 +150,20 @@ I do not expose tools that create or modify records, switch tenants during a
 call, send messages, export files, or issue arbitrary HTTP requests. Read the
 [tool reference](docs/tool-reference.md) for supported entities, reports,
 examples, and current implementation status.
+
+### Expenses and cash out
+
+| Question | Tool and filter |
+| --- | --- |
+| How much remains unpaid on expenses booked this month? | `kledo_query` on `expense` with `transactionDate`, then inspect `paymentState` and `remaining` |
+| Which documents appear under Tanggal Pembayaran? | `kledo_query` on `expense` with `paymentDate` alone. Clear Tanggal Transaksi in the UI |
+| How much did the cash and bank ledger record in expense payments? | `kledo_report` with `expense_cash_out` and `period`, including instalments on older expenses |
+
+Document totals can differ from cash out. Confirming bank settlement still
+requires statement evidence. See the [query example](docs/tool-reference.md#expense-documents)
+and [expense reconciliation](docs/architecture.md#expense-reconciliation).
+
+### Sales and purchases
 
 For salesperson sales questions, `kledo_report` uses `sales_by_person`.
 `sales_order_kpi` fully aggregates bounded Sales Order intake for an optional
@@ -169,8 +184,8 @@ while that snapshot is fresh; other kinds are ready for later semantic routing.
 After opt-in, run `npm run warmup` to prefetch them without adding another MCP
 tool.
 For QU, SO, DO, INV, PQ, PO, PD, and PI, the user can supply the visible
-Document Number; `kledo_get` resolves one exact live match while hiding Kledo's
-numeric ID. Transactional Document Numbers are not persisted in SQLite. For
+Document Number. `kledo_get` resolves one exact live match and returns the
+numeric ID in the record. Transactional Document Numbers are not persisted in SQLite. For
 Sales and Purchase Invoices, `kledo_get` can also return the typed
 `QU -> SO -> DO -> INV` / `PQ -> PO -> PD -> PI` lineage and joined `IP` / `PP`
 events through that same tool. `purchase_quote` is available through
@@ -179,7 +194,7 @@ Sales Invoice also supports `include: ["print_document"]`: the PDF is bounded,
 validated, and returned once as an embedded resource while the `print_url`
 locator stays internal.
 
-## Latest releases
+## Repository version history
 
 Full history lives in [CHANGELOG.md](CHANGELOG.md).
 
@@ -215,7 +230,8 @@ production responses, local paths, or private integration identifiers.
 
 Feature requests should begin with a user or company question that cannot be
 answered safely today. Please do not request a new tool merely because another
-Kledo endpoint exists. Read [CONTRIBUTING.md](CONTRIBUTING.md) before
+Kledo endpoint exists. Read
+[CONTRIBUTING.md](https://github.com/kevzakaria/kledo-mcp/blob/main/CONTRIBUTING.md) before
 implementing a change, and report vulnerabilities privately through
 [SECURITY.md](SECURITY.md).
 

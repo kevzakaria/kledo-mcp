@@ -28,10 +28,13 @@ staged npm package
 maintainer review and 2FA approval
         |
         v
-Release workflow: publish
-        |-----------------------> public GitHub Release
-        v
 public npm package
+        |
+        v
+Release workflow: publish
+        |
+        v
+public GitHub Release
 ```
 
 The release pull request owns `CHANGELOG.md`. It turns the collected public
@@ -89,8 +92,9 @@ to at least one before granting another account write or maintain permission.
    ```bash
    git switch main
    git pull --ff-only
-   git tag -a v0.1.0-rc.1 -m "kledo-mcp v0.1.0-rc.1"
-   git push origin v0.1.0-rc.1
+   version=$(node -p "require('./package.json').version") &&
+     git tag -a "v$version" -m "kledo-mcp v$version" &&
+     git push origin "refs/tags/v$version"
    ```
 
 4. Run the `Release` workflow from `main` with:

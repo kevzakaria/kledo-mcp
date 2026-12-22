@@ -67,6 +67,8 @@ flowchart LR
         PRODUCT["Product catalog endpoints"]
         USERS["Users catalog"]
         REPORTAPI["Native report endpoints"]
+        LEDGER["Cash accounts and dated expense debits"]
+        ALLOCATIONS["Bank details and linked expense payments"]
     end
 
     UQ --> AI --> CHOOSE
@@ -84,7 +86,8 @@ flowchart LR
     DOCMATCH -->|Zero or multiple| ERROR
 
     REPORT --> REPSEL
-    REPSEL -->|No selector or direct ID| REPORTAPI
+    REPSEL -->|Native report with no lookup| REPORTAPI
+    REPSEL -->|Expense cash out| LEDGER --> ALLOCATIONS --> NORMALIZE
     REPSEL -->|Product code or name| PRODUCT
     PRODUCT --> PRODMATCH
     PRODMATCH -->|One| REPORTAPI
@@ -107,7 +110,7 @@ flowchart LR
     EXPLAIN --> UA
 ```
 
-The `kledo_get` document path always resolves the Document Number live. It does
+When given a Document Number, `kledo_get` resolves it live. It does
 not read or write the optional SQLite identity catalog. SQLite appears only in
 the report lane shown above, where the current runtime use is exact
 salesperson-name resolution.
@@ -115,8 +118,8 @@ salesperson-name resolution.
 ## Document Number lookup sequence
 
 The sequence below follows one concrete user question. It shows that the
-human-visible number is resolved first, while Kledo's numeric ID remains an
-internal hand-off between the search, detail, and payment requests.
+human-visible number is resolved first. The gateway reuses the matched ID
+for detail and payment requests and returns it as `record.id`.
 
 ```mermaid
 sequenceDiagram
@@ -135,7 +138,7 @@ sequenceDiagram
     M->>M: Require exactly one case-insensitive match
 
     alt Exactly one match
-        M->>K: Fetch invoice detail using hidden numeric ID
+        M->>K: Fetch invoice detail using the matched ID
         K-->>M: Invoice detail
         M->>K: Fetch payment transactions using the same ID
         K-->>M: Payment events
@@ -283,9 +286,10 @@ The server does not:
 
 ## Protocol and transport
 
-The native server targets the current MCP revision,
+The native server targets MCP revision
 [`2026-07-28`](https://modelcontextprotocol.io/specification/2026-07-28), with
-the official TypeScript SDK `2.0.0`. In this architecture, every request
+the official TypeScript SDK 2.x. The exact dependency is pinned in
+[`package.json`](../package.json). In this architecture, every request
 declares its protocol version and `server/discover` exposes the server's
 supported versions and capabilities. Revisions `2025-11-25` and earlier use a
 handshake-based architecture. The stdio entry point retains tested support for
@@ -311,7 +315,11 @@ bytes are included in the final frame budget calculation.
 
 - Kledo IDs are decimal strings.
 - Monetary amounts are decimal strings.
-- Currency is populated only when Kledo supplies explicit currency metadata.
+- Explicit currency codes take priority. For expenses, a verified
+  [tenant setting](configuration.md#environment-variables) can supply the
+  base code when `currency_id` is zero, the rate is one and no currency
+  source conflicts. An unresolved code stays `null`. The cash out report
+  rejects mixed IDs, inconsistent codes and converted payments.
 - Numeric JSON tokens are parsed from source text to avoid silent decimal
   rounding.
 - Unsafe integer tokens fail instead of being rounded.
@@ -327,11 +335,20 @@ bytes are included in the final frame budget calculation.
   event is returned.
 - Native report rows remain Kledo-shaped when their schema is undocumented,
   except for explicitly validated adapters such as `sales_by_person`,
-  `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and
+  `expense_cash_out`, `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and
   `item_price_analysis`.
 - `sales_by_person` validates Kledo's current flat response, keeps nested user
   PII out of normalized output, and applies the signed cursor locally because
   the upstream report does not return pagination metadata.
+- `expense_cash_out` enumerates category 1 accounts from `/finance/accounts`
+  and reads `/finance/bankTrans` by account, date and transaction type 15.
+  It counts `valid: false` entries separately. Valid debits must have
+  status 31 or 32. Each bank detail item identifies a candidate expense via
+  `finance_account_id`. The match requires exactly one reciprocal transaction
+  in `/finance/expenses/{id}` with the same payment ID, expense ID, account,
+  date, status and allocated amount. Allocations must sum to the debit.
+  Account scans and detail reads run in batches of three and reuse expense reads only within
+  the current report. Bank statement linkage is independent of payment dates.
 - `sales_order_kpi` consumes the complete bounded Sales Order pageset and sums
   Kledo's page-level `grand_subtotal` fields with exact decimal arithmetic.
   Every row is checked against the requested document type, booked status set,
@@ -416,5 +433,16 @@ Listing tools does not call Kledo. Real tool calls must remain authorized and
 private.
 
 See [SECURITY.md](../SECURITY.md) for the threat model and vulnerability
-reporting process, and [CONTRIBUTING.md](../CONTRIBUTING.md) for implementation
-requirements.
+reporting process, and the
+[contribution guide](https://github.com/kevzakaria/kledo-mcp/blob/main/CONTRIBUTING.md)
+for implementation requirements.
+
+### Expense reconciliation
+
+The source checkout includes a capture helper and an opt-in live check.
+Follow `docs/reconcile-expenses.md` in the checkout to collect the two
+Kledo UI views. Run `npm run reconcile:expenses -- --live` with the private
+snapshot on stdin after building the server. The check compares both views
+with independent, paginated [expense queries](tool-reference.md#expense-documents).
+The command reports counts and mismatches. It runs separately from the MCP
+server and the synthetic CI fixtures. The npm package omits the live scripts.
