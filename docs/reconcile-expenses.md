@@ -26,6 +26,20 @@ MCP output or API responses to populate the UI side.
 4. Optionally supply a prior pair as `previous` for added, changed and
    removed document counts. Compare snapshots of the same tenant and period.
 
+For a browser adapter with an authorized page already open, collect each
+page after the UI has finished loading. The helper reads one page per call.
+
+```js
+import { readExpensePage } from './scripts/read-expense-page.mjs'
+
+const current = { transactionDate: [], paymentDate: [] }
+// Repeat for each page in the transaction view.
+current.transactionDate.push(await page.evaluate(readExpensePage))
+// Switch filters as described in step 3, then repeat for each payment page.
+current.paymentDate.push(await page.evaluate(readExpensePage))
+const snapshot = JSON.stringify({ current })
+```
+
 The capture helper reads the Indonesian table and expects a displayed
 `Rp` symbol or explicit ISO code with two decimal places. It rejects mixed
 symbols. For another layout, provide the same data from an independent UI

@@ -13,6 +13,41 @@ Important inputs include `entity`, optional `search`, bounded filters and sort
 keys, optional selected fields, `pageSize` with a default of 20 and maximum of
 100, and an opaque continuation `cursor`.
 
+### Expense documents
+
+To find expenses booked during a period, call `kledo_query` with these arguments.
+
+```json
+{
+  "entity": "expense",
+  "filters": [
+    { "field": "transactionDate", "op": "between", "value": { "from": "2026-08-01", "to": "2026-08-31" } }
+  ],
+  "fields": ["reference", "transactionDate", "paymentState", "total", "remaining"],
+  "pageSize": 20
+}
+```
+
+The server reads `GET /finance/expenses`. To reproduce the UI's **Tanggal
+Pembayaran** view, **replace** `transactionDate` with `paymentDate` in the
+example and clear **Tanggal Transaksi** and **Tanggal Pelunasan** in the UI.
+The first filter sends `date_from` and `date_to`. The second sends
+`payment_date_from` and `payment_date_to`. Combining the two can exclude
+older documents. Use `paymentDate` only as a filter for expenses.
+
+Use `reference` for the displayed Document Number. To get expense detail,
+pass the returned `id` to `kledo_get`. When both total and remaining are
+present, `paymentState` is `paid` for a nonpositive balance, `unpaid` for a
+positive balance at least as large as the total, and `partially_paid`
+otherwise. These are balances at retrieval time. A historical date filter
+does not reconstruct a past closing balance.
+
+Repeat the same query with `cursor` set to `pageInfo.nextCursor` while
+`pageInfo.hasMore` is true. Check the final `meta.complete` and compare
+the number of unique records with `pageInfo.total`. A failed request
+cannot establish a zero balance. For dated cash movements, use
+[`expense_cash_out`](#expense-payments).
+
 ## `kledo_get`
 
 Retrieves one normalized record using exactly one locator:
@@ -298,6 +333,8 @@ The MCP client chooses a tool. Users do not need to know Kledo endpoint names.
 
 | User question | Expected tool |
 | --- | --- |
+| "What remains unpaid on expenses booked in August?" | `kledo_query` on `expense` filtered by `transactionDate` |
+| "How much was paid out for expenses in August, including instalments?" | `kledo_report` with `expense_cash_out` |
 | "Show the latest 20 sales invoices." | `kledo_query` |
 | "Find invoices for PT Maju Jaya." | `kledo_query` |
 | "Is INV/FIXTURE/462 paid, and when was it last updated?" | `kledo_get` by `documentNumber`, with `payment_events` when payment history is needed |
@@ -320,7 +357,8 @@ instead of presenting them as company totals.
 
 ## Current implementation status
 
-Version `0.1.0` implements the complete catalog above:
+The catalog describes this source checkout. Check the connected server's
+`tools/list` schemas for the entities and reports supported by an installed build.
 
 - `kledo_query` routes all 15 entities through explicit GET paths, bounded
   pages, signed query-bound cursors where Kledo documents continuation,

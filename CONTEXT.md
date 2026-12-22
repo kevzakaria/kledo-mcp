@@ -29,7 +29,7 @@ The Kledo user whose id is the document's `sales_id`, as Kledo's document screen
 _Avoid_: List `sales_person` on its own, Order creator
 
 **Payment Event**:
-A typed receipt or payment transaction applied to an invoice. One Payment Event does not by itself prove that the invoice is fully settled.
+A typed receipt or payment transaction applied to an invoice or expense. One Payment Event can cover multiple allocations and does not by itself prove full settlement.
 _Avoid_: Paid Date, Invoice, Final Settlement
 
 ## Sales cycle
@@ -75,6 +75,20 @@ _Avoid_: Purchase Payment
 **Purchase Payment (PP)**:
 A payment applied to a Purchase Invoice.
 _Avoid_: Purchase Invoice, purchase value
+
+## Expenses
+
+**Expense**:
+A cost document dated by `transactionDate`. Its `remaining` and `paymentState` describe the balance when read. A payment can occur in a later period.
+_Avoid_: Expense Payment, Purchase Invoice
+
+**Expense Payment**:
+A type 15 cash or bank debit with allocations verified against the corresponding expense transactions. The debit date determines its period. A payment can cover multiple expenses and an expense can have multiple payments.
+_Avoid_: Document total, bank settlement
+
+**Expense Cash Out**:
+The sum of verified Expense Payments recorded in visible cash and bank accounts for the period. Count each debit once, including instalments on older expenses. Bank settlement requires separate evidence.
+_Avoid_: All company outflows, sum of expenses filtered by payment date
 
 ## Operational metrics
 

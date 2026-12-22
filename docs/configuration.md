@@ -71,11 +71,21 @@ for the generated bearer token.
 | `KLEDO_DEBUG` | No | Set to `1` for sanitized stderr diagnostic event names; defaults to `0` |
 | `KLEDO_EXPENSE_BASE_CURRENCY` | No | Verified ISO currency code for base-currency expenses in this tenant only |
 
+### Expense base currency
+
 Verify the company's base currency in Kledo and check the currency shown on
 the corresponding expense and cash account before setting this value. Remove
 or re-verify it when switching tenants. The server validates the ISO code,
 but cannot confirm an operator's choice against company settings.
-An unset value leaves unlabelled amounts unknown. It never converts amounts.
+Without this setting, unlabelled amounts retain a null currency. The server
+never converts amounts. See the [expense currency rules](tool-reference.md#expense-payments).
+
+For a source checkout, add the setting to the private env file used by
+your client after setup. Run `npm run config:check` for the default `.env`
+and restart the MCP process to load changes. Keep this value scoped to one
+tenant. The server rejects unsupported currency codes at startup.
+
+### API base URL
 
 The base URL must:
 
@@ -190,7 +200,8 @@ MCP client rather than used as an interactive command.
 ## Other secret managers
 
 The server is intentionally secret-manager agnostic. Any mechanism is valid if
-it injects the same two environment variables into the server process:
+it injects both required environment variables into the server process.
+Pass optional settings through the same tenant-specific environment.
 
 ```text
 shell export / MCP client env / env-file loader / secret-manager exec
