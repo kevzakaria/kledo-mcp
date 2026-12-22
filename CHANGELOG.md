@@ -11,6 +11,30 @@ curated wording below.
 
 Nothing yet.
 
+## [0.5.0] - 2026-12-22
+
+This release adds expense payment reporting to the three read-only MCP tools.
+It includes the changes listed under 0.4.1 for users upgrading from npm 0.4.0.
+
+### Added
+
+- Use `kledo_report` with `expense_cash_out` to count verified expense debits
+  by ledger date, including instalments on older expenses. The report checks
+  allocations and rejects incomplete or inconsistent evidence. Confirming
+  bank settlement still requires a bank statement.
+- Set `KLEDO_EXPENSE_BASE_CURRENCY` only after verifying the tenant's base
+  currency. Eligible expenses with currency ID zero and a unit rate can
+  then carry a currency code. Unresolved codes remain null.
+- The source checkout includes an opt-in comparison of paginated expense
+  queries with independent transaction and payment date views from Kledo.
+
+### Fixed
+
+- Expense lists and details can read contact summaries when the contact ID
+  appears on the expense itself.
+- MCP server metadata and the HTTP User-Agent now use the installed package
+  version ([#45](https://github.com/kevzakaria/kledo-mcp/pull/45)).
+
 ## [0.4.1] - 2026-11-17
 
 This patch release fixes two record differences left from 0.4.0 and updates
@@ -127,8 +151,9 @@ payment events, or relation types should check the notes below.
   ([#1](https://github.com/kevzakaria/kledo-mcp/pull/1),
   [#2](https://github.com/kevzakaria/kledo-mcp/pull/2)).
 
-[Unreleased]: https://github.com/kevzakaria/kledo-mcp/compare/v0.4.1...HEAD
-[0.4.1]: https://github.com/kevzakaria/kledo-mcp/releases/tag/v0.4.1
+[Unreleased]: https://github.com/kevzakaria/kledo-mcp/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/kevzakaria/kledo-mcp/releases/tag/v0.5.0
+[0.4.1]: https://github.com/kevzakaria/kledo-mcp/tree/v0.4.1
 [0.4.0]: https://github.com/kevzakaria/kledo-mcp/releases/tag/v0.4.0
 [0.3.0]: https://github.com/kevzakaria/kledo-mcp/releases/tag/v0.3.0
 [0.2.0]: https://github.com/kevzakaria/kledo-mcp/releases/tag/v0.2.0
