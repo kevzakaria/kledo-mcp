@@ -264,6 +264,7 @@ describe('Kledo MCP tool catalog', () => {
     ).toBe(true)
 
     const reportTool = tools.find(({ name }) => name === 'kledo_report')
+    expect(reportTool?.description).toMatch(/expense_cash_out.*ledger event date/i)
     expect(reportTool?.description).toMatch(
       /sales_by_person.*grouped by or filtered to a salesperson.*sales_order_kpi.*deal intake.*not revenue.*income_by_customer.*group or rank customers.*dormant_customers.*not proof of churn.*receivable_by_invoice.*memo.*Reference.*item_price_analysis.*exact.*SKU.*sales_by_period.*time buckets/is,
     )
@@ -277,6 +278,7 @@ describe('Kledo MCP tool catalog', () => {
     expect(reportInput.properties).toMatchObject({
       report: {
         enum: expect.arrayContaining([
+          'expense_cash_out',
           'sales_by_person',
           'dormant_customers',
           'receivable_by_invoice',

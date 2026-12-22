@@ -150,6 +150,11 @@ call, send messages, export files, or issue arbitrary HTTP requests. Read the
 [tool reference](docs/tool-reference.md) for supported entities, reports,
 examples, and current implementation status.
 
+For expense payments in a period, use `kledo_report` with `expense_cash_out`.
+It verifies cash and bank ledger entries against expense allocations,
+including instalments on older expenses. Confirming bank settlement still
+requires statement evidence.
+
 For salesperson sales questions, `kledo_report` uses `sales_by_person`.
 `sales_order_kpi` fully aggregates bounded Sales Order intake for an optional
 salesperson; booked value is not revenue, invoice value, or cash.

@@ -117,6 +117,46 @@ array. The adapter validates and locally paginates that array, maps
 rather than product quantity, and returns the reported commission as a separate
 money value.
 
+### Expense payments
+
+Use `kledo_report` with `expense_cash_out` to find expense payments recorded
+in the cash and bank ledger during an inclusive period.
+
+```json
+{
+  "report": "expense_cash_out",
+  "period": { "from": "2026-08-01", "to": "2026-08-31" }
+}
+```
+
+An expense booked in July may have a first instalment in July and a second
+one in August. The August report counts only the August payment, even if the
+expense list's `paymentDate` filter omits that document. The document's
+`trans_date` dates the expense, `payment_date` can describe an earlier payment,
+and `paid_date` concerns settlement. Only the ledger event's `trans_date`
+determines inclusion. For unpaid balances use `kledo_query` on `expense`.
+
+The report covers the visible cash and bank accounts, including archived
+accounts. It follows all pages of type 15 (Pembayaran Biaya), matches each
+valid debit to its bank detail and checks its allocations against the
+corresponding expense transactions. The total is the positive magnitude
+of those debits, summed before rounding. Split allocations belong to one
+event. Adding their amounts to the event total would double count them.
+Other outflows such as supplier invoice payments and transfers are outside
+this report.
+
+Check `data.excludedInvalidCount`, `meta.warnings` and each event's
+`bankStatementLinked`. A linked statement is evidence of a link only.
+Use independent statement evidence before claiming bank settlement.
+An unknown currency code stays null. The report accepts a single currency
+ID at unit exchange rates. It refuses incompatible currencies, unknown
+payment states, unexpected credits, duplicate IDs and inconsistent evidence.
+It limits one run to 100 accounts, 100 valid payments, 100 allocations per
+payment and 250 logical upstream reads. A limit or incomplete page fails the
+report without a partial total. Shorten the period for high-volume ledgers.
+
+### Other reports
+
 Use `sales_order_kpi` for Sales Order deal intake over an inclusive
 transaction-date period, optionally filtered by exact salesperson ID or name.
 It fixes transaction type to Sales Order (`6`) and the booked status set to
@@ -234,6 +274,7 @@ with `SCHEMA_MISMATCH`, the same as any other unexpected field shape.
 - `balance_sheet`
 - `profit_loss`
 - `cash_flow`
+- `expense_cash_out`
 - `aged_receivable`
 - `receivable_by_invoice`
 - `aged_payable`
@@ -299,7 +340,7 @@ Version `0.1.0` implements the complete catalog above:
   Sales Invoice only;
 - Sales Invoice can opt into one bounded embedded PDF resource with safe
   metadata; the opaque upstream print locator is never returned or logged;
-- `kledo_report` routes 12 native reports plus the `sales_order_kpi`,
+- `kledo_report` routes 12 native reports plus the `expense_cash_out`, `sales_order_kpi`,
   `dormant_customers`, `receivable_by_invoice`, and `item_price_analysis`
   semantic adapters;
 - paginated reports return signed cursors and non-paginated statements are never
@@ -308,7 +349,7 @@ Version `0.1.0` implements the complete catalog above:
   money as decimal strings.
 
 Most native report payloads remain Kledo-shaped JSON because the public OpenAPI
-document does not define their internal rows. `sales_by_person`,
+document does not define their internal rows. `sales_by_person`, `expense_cash_out`,
 `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and `item_price_analysis` are
 strictly validated adapters.
 The dormancy adapter fully consumes two bounded `incomePerCustomer` windows,

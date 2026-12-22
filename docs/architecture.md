@@ -327,11 +327,20 @@ bytes are included in the final frame budget calculation.
   event is returned.
 - Native report rows remain Kledo-shaped when their schema is undocumented,
   except for explicitly validated adapters such as `sales_by_person`,
-  `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and
+  `expense_cash_out`, `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and
   `item_price_analysis`.
 - `sales_by_person` validates Kledo's current flat response, keeps nested user
   PII out of normalized output, and applies the signed cursor locally because
   the upstream report does not return pagination metadata.
+- `expense_cash_out` enumerates category 1 accounts from `/finance/accounts`
+  and reads `/finance/bankTrans` by account, date and transaction type 15.
+  It counts `valid: false` entries separately. Valid debits must have
+  status 31 or 32. Each bank detail item identifies a candidate expense via
+  `finance_account_id`. The match requires exactly one reciprocal transaction
+  in `/finance/expenses/{id}` with the same payment ID, expense ID, account,
+  date, status and allocated amount. Allocations must sum to the debit.
+  Account scans and detail reads run in batches of three and reuse expense reads only within
+  the current report. Bank statement linkage is independent of payment dates.
 - `sales_order_kpi` consumes the complete bounded Sales Order pageset and sums
   Kledo's page-level `grand_subtotal` fields with exact decimal arithmetic.
   Every row is checked against the requested document type, booked status set,

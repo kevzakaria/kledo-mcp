@@ -29,6 +29,7 @@ import {
   transactionIncludeEntities,
 } from './entities.js'
 import { errorForHttpStatus, KledoError } from './errors.js'
+import { expenseCashOut } from './expense-cash-out.js'
 import {
   KLEDO_DOCUMENT_RESOURCE,
   type KledoGateway,
@@ -2653,6 +2654,51 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
             parameters.comparePeriod = input.comparePeriod
           }
           break
+        }
+        case 'expense_cash_out': {
+          const data = await expenseCashOut(
+            input.period,
+            async (resource, params, page) => {
+              const url = new URL(resource, baseUrl)
+              params.set('per_page', '100')
+              params.set('page', String(page))
+              url.search = params.toString()
+              const body = await requestJson(url, signal)
+              const result = rawEntityPageEnvelopeSchema.parse(body).data
+              if (result.current_page !== page || result.per_page !== 100) {
+                throw new KledoError('SCHEMA_MISMATCH', 'Unexpected expense cash out page')
+              }
+              assertConsistentPagination(result)
+              return result
+            },
+            async (resource, id) => {
+              const body = await requestJson(new URL(`${resource}/${id}`, baseUrl), signal)
+              return rawEntityDetailEnvelopeSchema.parse(body).data
+            },
+          )
+          const warnings = ['Kledo ledger entries alone do not prove bank settlement.']
+          if (data.eventCount && data.total.currency === null) {
+            warnings.push('Kledo did not specify a currency code. Verify it before labeling amounts.')
+          }
+          if (data.excludedInvalidCount) warnings.push('Invalid ledger entries were excluded.')
+          return kledoReportOutputSchema.parse({
+            report: input.report,
+            parameters: { period: input.period },
+            data,
+            provenance: {
+              ledger: '/finance/bankTrans',
+              dateBasis: 'trans_date',
+              transactionTypeId: '15',
+              allocationSource: '/finance/expenses/{id}.transactions',
+            },
+            meta: {
+              fetchedAt: now().toISOString(),
+              ...(options.tenant ? { tenant: options.tenant } : {}),
+              source: 'kledo_semantic_adapter',
+              complete: true,
+              warnings,
+            },
+          })
         }
         case 'cash_flow': {
           if (!input.period) invalid('cash_flow requires period')

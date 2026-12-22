@@ -137,6 +137,11 @@ dipanggil, mengirim pesan, mengekspor file, atau menjalankan HTTP request bebas.
 Daftar entity, report, contoh pertanyaan, dan status implementasi ada di
 [referensi tool](docs/tool-reference.md).
 
+Untuk pembayaran biaya selama satu periode, gunakan `kledo_report` dengan
+`expense_cash_out`. Report ini memeriksa setiap pembayaran di Kas & Bank
+beserta alokasinya ke dokumen biaya, termasuk cicilan lintas bulan.
+Konfirmasi dana keluar dari bank tetap memerlukan bukti mutasi.
+
 Untuk pertanyaan penjualan per salesperson, `kledo_report` memakai
 `sales_by_person`. `income_by_customer` tetap khusus untuk pengelompokan
 customer. `sales_order_kpi` menghitung deal intake SO untuk periode dan
