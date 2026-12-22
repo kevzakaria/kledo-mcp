@@ -148,6 +148,10 @@ this report.
 Check `data.excludedInvalidCount`, `meta.warnings` and each event's
 `bankStatementLinked`. A linked statement is evidence of a link only.
 Use independent statement evidence before claiming bank settlement.
+Expense queries, details and payment events prefer explicit currency codes.
+For unlabelled expenses, the optional [tenant setting](configuration.md)
+`KLEDO_EXPENSE_BASE_CURRENCY` applies only to currency ID zero with a unit
+rate and no conflicting currency source. Zero alone gives no ISO code.
 An unknown currency code stays null. The report accepts a single currency
 ID at unit exchange rates. It refuses incompatible currencies, unknown
 payment states, unexpected credits, duplicate IDs and inconsistent evidence.

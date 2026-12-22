@@ -69,6 +69,13 @@ for the generated bearer token.
 | `KLEDO_IDENTITY_CACHE` | No | `memory` by default; set to `sqlite` to opt into persistent identity storage |
 | `KLEDO_STATE_DIR` | No | Absolute private SQLite directory; valid only when `KLEDO_IDENTITY_CACHE=sqlite` |
 | `KLEDO_DEBUG` | No | Set to `1` for sanitized stderr diagnostic event names; defaults to `0` |
+| `KLEDO_EXPENSE_BASE_CURRENCY` | No | Verified ISO currency code for base-currency expenses in this tenant only |
+
+Verify the company's base currency in Kledo and check the currency shown on
+the corresponding expense and cash account before setting this value. Remove
+or re-verify it when switching tenants. The server validates the ISO code,
+but cannot confirm an operator's choice against company settings.
+An unset value leaves unlabelled amounts unknown. It never converts amounts.
 
 The base URL must:
 

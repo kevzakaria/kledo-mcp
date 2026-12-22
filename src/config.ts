@@ -4,8 +4,18 @@ import { isAbsolute, join } from 'node:path'
 export interface KledoProcessConfig {
   baseUrl: URL
   token: string
+  expenseBaseCurrency?: string
   identityCatalogPath?: string
   debug: boolean
+}
+
+export function expenseBaseCurrencyCode(value?: string): string | undefined {
+  const code = value?.trim().toUpperCase()
+  if (!code) return undefined
+  if (!Intl.supportedValuesOf('currency').includes(code)) {
+    throw new Error('KLEDO_EXPENSE_BASE_CURRENCY must be a supported ISO currency code')
+  }
+  return code
 }
 
 export function loadKledoProcessConfig(
@@ -13,6 +23,7 @@ export function loadKledoProcessConfig(
 ): KledoProcessConfig {
   const baseUrlValue = environment.KLEDO_API_BASE_URL?.trim()
   const token = environment.KLEDO_API_TOKEN?.trim()
+  const expenseBaseCurrency = expenseBaseCurrencyCode(environment.KLEDO_EXPENSE_BASE_CURRENCY)
   const identityCache = environment.KLEDO_IDENTITY_CACHE?.trim() || 'memory'
   const configuredStateDirectory = environment.KLEDO_STATE_DIR?.trim()
   const debugValue = environment.KLEDO_DEBUG?.trim()
@@ -62,6 +73,7 @@ export function loadKledoProcessConfig(
   return {
     baseUrl,
     token,
+    ...(expenseBaseCurrency ? { expenseBaseCurrency } : {}),
     ...(identityCatalogPath ? { identityCatalogPath } : {}),
     debug: debugValue === '1',
   }

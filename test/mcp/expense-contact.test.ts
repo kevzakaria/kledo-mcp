@@ -21,6 +21,8 @@ const expense = {
   trans_date: '2026-08-03',
   contact_id: '9223372036854775807',
   contact: summary,
+  currency_id: 0,
+  currency_rate: 1,
   amount_after_tax: '125.0125',
   due: '125.0125',
 }
@@ -53,6 +55,7 @@ describe('expense contact summaries', () => {
     const gateway = createKledoHttpGateway({
       baseUrl: new URL(`http://127.0.0.1:${port}/api/v1/`),
       token: 'fixture-secret',
+      expenseBaseCurrency: 'EUR',
       allowInsecureLoopback: true,
     })
     const client = new Client(
@@ -82,7 +85,8 @@ describe('expense contact summaries', () => {
         items: [
           {
             id: '101', reference: 'EXP/001', transactionDate: '2026-08-03',
-            total: { amount: '125.0125' }, remaining: { amount: '125.0125' }, paymentState: 'unpaid',
+            total: { amount: '125.0125', currency: 'EUR' },
+            remaining: { amount: '125.0125', currency: 'EUR' }, paymentState: 'unpaid',
           },
           { id: '102', remaining: { amount: '25.01' }, paymentState: 'partially_paid' },
         ],
@@ -106,10 +110,12 @@ describe('expense contact summaries', () => {
 
       const detail = await client.callTool({
         name: 'kledo_get',
-        arguments: { entity: 'expense', id: '103', fields: ['party', 'paymentState'] },
+        arguments: { entity: 'expense', id: '103', fields: ['party', 'paymentState', 'total'] },
       })
       expect(detail.structuredContent).toMatchObject({
-        record: { id: '103', party: { id: expense.contact_id }, paymentState: 'paid' },
+        record: {
+          id: '103', party: { id: expense.contact_id }, paymentState: 'paid', total: { currency: 'EUR' },
+        },
       })
     } finally {
       await Promise.allSettled([client.close(), server.close()])

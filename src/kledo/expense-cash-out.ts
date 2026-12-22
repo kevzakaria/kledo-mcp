@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import { addDecimals, compareDecimals, decimalString, subtractDecimals } from '../domain/decimal.js'
-import { decimalSchema, exactIdSchema, normalizeMoney } from './entities.js'
+import { decimalSchema, exactIdSchema, expenseCurrency, normalizeMoney } from './entities.js'
 import { KledoError } from './errors.js'
 
 const id = exactIdSchema.transform(String).pipe(z.string().regex(/^[1-9]\d{0,19}$/))
@@ -13,10 +13,18 @@ const currencyCode = z
   .regex(/^[A-Z]{3}$/)
 const amount = decimalSchema.transform(decimalString)
 const paymentType = id.pipe(z.literal('15'))
+const currencyFields = {
+  currency_code: currencyCode.nullish(),
+  currency: z.unknown().optional(),
+  currency_name: z.unknown().optional(),
+  currency_source_id: currencyId.nullish(),
+  currency_source: z.unknown().optional(),
+}
 const account = z.object({
   id,
   finance_account_category_id: id.pipe(z.literal('1')),
   currency_id: currencyId.nullish(),
+  ...currencyFields,
 })
 const posting = z.object({
   id,
@@ -27,7 +35,7 @@ const posting = z.object({
   amount_after_tax: amount,
   currency_id: currencyId,
   currency_rate: amount,
-  currency_code: currencyCode.nullish(),
+  ...currencyFields,
 })
 const ledgerRow = posting.extend({ valid: z.boolean() })
 const bankDetail = posting.extend({
@@ -42,6 +50,9 @@ const bankDetail = posting.extend({
         trans_type_id: paymentType,
         finance_account_id: id,
         amount_after_tax: amount,
+        currency_id: currencyId.nullish(),
+        currency_rate: amount.nullish(),
+        ...currencyFields,
       }),
     )
     .min(1)
@@ -54,7 +65,7 @@ const expense = z.object({
   trans_date: z.string().date(),
   currency_id: currencyId,
   currency_rate: amount,
-  currency_code: currencyCode.nullish(),
+  ...currencyFields,
   transactions: z.array(
     z.object({
       id,
@@ -67,6 +78,7 @@ const expense = z.object({
       payback: amount.nullish(),
       currency_id: currencyId.nullish(),
       currency_rate: amount.nullish(),
+      ...currencyFields,
       valid: z.boolean().optional(),
     }),
   ),
@@ -108,6 +120,7 @@ export async function expenseCashOut(
     page: number,
   ) => Promise<Page>,
   readDetail: (path: 'finance/bankTrans' | 'finance/expenses', id: string) => Promise<unknown>,
+  expenseBaseCurrency?: string,
 ) {
   let reads = 0
   const budget = () => {
@@ -128,14 +141,14 @@ export async function expenseCashOut(
     }
   }
 
-  const accounts = new Map<string, string | null | undefined>()
+  const accounts = new Map<string, z.infer<typeof account>>()
   for await (const raw of rows('finance/accounts', {
     finance_account_category_id: '1',
     include_archive: '1',
   })) {
     const row = account.parse(raw)
     if (accounts.has(row.id)) mismatch('duplicate cash account')
-    accounts.set(row.id, row.currency_id)
+    accounts.set(row.id, row)
     if (accounts.size > 100) tooLarge()
   }
   if (!accounts.size) mismatch('no cash accounts visible')
@@ -144,8 +157,13 @@ export async function expenseCashOut(
   const payments: Payment[] = []
   let excludedInvalidCount = 0
   let currency: string | undefined
-  let code: string | undefined
-  await inBatches([...accounts], async ([bankAccountId, accountCurrency]) => {
+  const codes = new Set<string | undefined>()
+  function readCode(source: Record<string, unknown>, base?: string) {
+    const value = expenseCurrency(source, base)
+    if (value.conflict) mismatch('conflicting currency metadata')
+    return value.currency_code
+  }
+  await inBatches([...accounts], async ([bankAccountId, bankAccount]) => {
     for await (const raw of rows('finance/bankTrans', {
       bank_account_id: bankAccountId,
       date_from: period.from,
@@ -173,11 +191,14 @@ export async function expenseCashOut(
         mismatch('unexpected payment status or direction')
       }
       currency ??= row.currency_id
-      code ??= row.currency_code ?? undefined
+      const code = readCode(row, expenseBaseCurrency)
+      const accountCode = readCode(bankAccount)
+      codes.add(code)
       if (
+        codes.size > 1 ||
         currency !== row.currency_id ||
-        (accountCurrency != null && accountCurrency !== currency) ||
-        (row.currency_code && code !== row.currency_code) ||
+        (bankAccount.currency_id != null && bankAccount.currency_id !== currency) ||
+        (accountCode != null && accountCode !== code) ||
         compareDecimals(row.currency_rate, '1') !== 0
       ) {
         mismatch('mixed or converted payment currencies')
@@ -187,6 +208,20 @@ export async function expenseCashOut(
     }
   })
 
+  const [code] = codes
+  function checkCurrency(source: Record<string, unknown>) {
+    const explicit = readCode(source)
+    if (explicit && explicit !== code) mismatch('conflicting payment currency')
+    if (
+      (source.currency_id != null && source.currency_id !== currency) ||
+      (source.currency_rate != null && compareDecimals(String(source.currency_rate), '1') !== 0) ||
+      (source.currency_source_id != null &&
+        source.currency_source_id !== '0' &&
+        source.currency_source_id !== currency)
+    ) {
+      mismatch('converted payment currency')
+    }
+  }
   // Zero is a Kledo sentinel, not an ISO code or a positive currency ID.
   const money = (value: string) =>
     normalizeMoney(value, {
@@ -197,14 +232,13 @@ export async function expenseCashOut(
   const resolve = async (row: Payment) => {
     budget()
     const detail = bankDetail.parse(await readDetail('finance/bankTrans', row.id))
+    checkCurrency(row)
+    checkCurrency(detail)
     if (
       detail.id !== row.id ||
       detail.trans_date !== row.trans_date ||
       detail.bank_account_id !== row.bank_account_id ||
       detail.status_id !== row.status_id ||
-      (code && detail.currency_code && detail.currency_code !== code) ||
-      detail.currency_id !== currency ||
-      compareDecimals(detail.currency_rate, '1') !== 0 ||
       compareDecimals(detail.amount_after_tax, row.amount_after_tax) !== 0
     ) {
       mismatch('bank detail disagrees with ledger')
@@ -213,6 +247,7 @@ export async function expenseCashOut(
     const allocated = new Set<string>()
     let sum = '0'
     for (const item of detail.items) {
+      checkCurrency(item)
       // Only a type-15 item with a reciprocal child transaction proves the
       // expense link. Neither a memo nor the default pay-from account suffices.
       const expenseId = item.finance_account_id
@@ -225,6 +260,7 @@ export async function expenseCashOut(
         expenses.set(expenseId, pending)
       }
       const doc = await pending
+      checkCurrency(doc)
       const matches = doc.transactions.filter((child) => child.id === row.id)
       const child = matches[0]
       if (
@@ -232,11 +268,6 @@ export async function expenseCashOut(
         !child ||
         child.valid === false ||
         doc.id !== expenseId ||
-        (code && doc.currency_code && doc.currency_code !== code) ||
-        (child.currency_id != null && child.currency_id !== currency) ||
-        (child.currency_rate != null && compareDecimals(child.currency_rate, '1') !== 0) ||
-        doc.currency_id !== currency ||
-        compareDecimals(doc.currency_rate, '1') !== 0 ||
         child.trans_type_id !== '15' ||
         child.business_tran_id !== expenseId ||
         child.trans_date !== row.trans_date ||
@@ -248,6 +279,7 @@ export async function expenseCashOut(
       ) {
         mismatch('expense payment allocation disagrees with bank detail')
       }
+      checkCurrency(child)
       sum = addDecimals(sum, item.amount_after_tax)
       allocations.push({
         expenseId,

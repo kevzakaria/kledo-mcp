@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 
 import { z } from 'zod'
 
+import { expenseBaseCurrencyCode } from '../config.js'
 import { addDecimals, compareDecimals, decimalString } from '../domain/decimal.js'
 import {
   documentLifecycleRank,
@@ -626,6 +627,7 @@ function parseJsonWithExactNumbers(text: string): unknown {
 }
 
 export interface CreateKledoHttpGatewayOptions {
+  expenseBaseCurrency?: string
   baseUrl: URL
   token: string
   tenant?: string
@@ -1293,6 +1295,7 @@ function oneId(values: string[] | undefined, field: string): string | undefined 
 }
 
 export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): KledoHttpGateway {
+  const expenseBaseCurrency = expenseBaseCurrencyCode(options.expenseBaseCurrency)
   const baseUrl = normalizedBaseUrl(options.baseUrl)
   const token = options.token.replace(/^Bearer\s+/i, '').trim()
   assertBaseUrl(baseUrl, options.allowInsecureLoopback === true)
@@ -2267,7 +2270,10 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
         }
       }
       const items: Array<Record<string, JsonValue>> = rawItems.map((item) =>
-        projectQueryItem(input, normalizeEntityItem(input.entity, item, { currentUserNames })),
+        projectQueryItem(
+          input,
+          normalizeEntityItem(input.entity, item, { currentUserNames, expenseBaseCurrency }),
+        ),
       )
       const canContinue = hasMore && definition.pagination === 'page'
 
@@ -2444,12 +2450,15 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
               includes.has('line_items')
                 ? await unitNamesForLineItems(envelope.data, signal)
                 : undefined,
+              input.entity === 'expense' ? { expenseBaseCurrency } : undefined,
             )
           : { lineItems: [], relations: [] }
         const selectedItems = extras.lineItems.slice(0, input.lineItemLimit)
         const omittedCount = extras.lineItems.length - selectedItems.length
 
-        const normalizedRecord = normalizeEntityItem(input.entity, envelope.data)
+        const normalizedRecord = normalizeEntityItem(input.entity, envelope.data, {
+          expenseBaseCurrency,
+        })
 
         return {
           entity: input.entity,
@@ -2675,6 +2684,7 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
               const body = await requestJson(new URL(`${resource}/${id}`, baseUrl), signal)
               return rawEntityDetailEnvelopeSchema.parse(body).data
             },
+            expenseBaseCurrency,
           )
           const warnings = ['Kledo ledger entries alone do not prove bank settlement.']
           if (data.eventCount && data.total.currency === null) {

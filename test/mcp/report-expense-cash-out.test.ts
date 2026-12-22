@@ -73,7 +73,7 @@ const bank = (id: number, n = 1) =>
 const detail = '/api/v1/finance/bankTrans/701'
 const document = '/api/v1/finance/expenses/501'
 
-async function run(overrides: Record<string, object> = {}) {
+async function run(overrides: Record<string, object> = {}, expenseBaseCurrency?: string) {
   const fixtures: Record<string, object> = {
     [cash]: page(accounts),
     [bank(8)]: page([debit]),
@@ -98,6 +98,7 @@ async function run(overrides: Record<string, object> = {}) {
   const gateway = createKledoHttpGateway({
     baseUrl: new URL(`http://127.0.0.1:${port}/api/v1/`),
     token: 'fixture-secret',
+    expenseBaseCurrency,
     allowInsecureLoopback: true,
   })
   const client = new Client(
@@ -124,6 +125,27 @@ async function run(overrides: Record<string, object> = {}) {
 }
 
 describe('expense cash out by payment event date', () => {
+  it('uses the verified base consistently for totals, payments and allocations', async () => {
+    const { result } = await run({}, 'SGD')
+    expect(result.structuredContent).toMatchObject({
+      data: {
+        total: { currency: 'SGD' },
+        events: [
+          { amount: { currency: 'SGD' }, allocations: [{ amount: { currency: 'SGD' } }] },
+        ],
+      },
+    })
+  })
+
+  it('rejects a payment if its allocation contradicts the configured base', async () => {
+    const { result } = await run(
+      { [document]: { ...expense, transactions: [{ ...child, currency_code: 'USD' }] } },
+      'SGD',
+    )
+    expect(result.isError).toBe(true)
+    expect(result.structuredContent).toBeUndefined()
+  })
+
   it('counts both in-period instalments once, skips invalid postings and excludes the prior month', async () => {
     const first = {
       ...debit,
@@ -255,6 +277,9 @@ describe('expense cash out by payment event date', () => {
     ['unexpected credit', { [bank(8)]: page([{ ...debit, amount_after_tax: 2 }]) }],
     ['unknown status', { [bank(8)]: page([{ ...debit, status_id: 99 }]) }],
     ['mixed currencies', { [bank(9)]: page([{ ...debit, id: 702, currency_id: 3 }]) }],
+    ['partial codes', { [bank(9)]: page([{ ...debit, id: 702, currency_code: 'USD' }]) }],
+    ['converted source', { [document]: { ...expense, currency_source_id: 2 } }],
+    ['foreign allocation', { [detail]: { ...payment, items: [{ ...allocation, currency_id: 4 }] } }],
     ['wrong bank account', { [detail]: { ...payment, bank_account_id: 9 } }],
     ['canceled after the ledger read', { [detail]: { ...payment, valid: false } }],
     [
