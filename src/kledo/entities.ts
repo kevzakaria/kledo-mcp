@@ -78,6 +78,21 @@ const rawDocumentSchema = z
   })
   .passthrough()
 
+// Expense lists can put the ID on the document and only names in contact.
+// Resolve it per row before field projection, without weakening other documents.
+const rawExpenseSchema = rawDocumentSchema
+  .extend({
+    contact_id: exactIdSchema.nullish(),
+    contact: rawContactSchema.extend({ id: exactIdSchema.nullish() }).nullish(),
+  })
+  .transform(({ contact, ...expense }) => {
+    const contactId = contact?.id ?? expense.contact_id
+    return {
+      ...expense,
+      contact: contact && contactId != null ? { ...contact, id: contactId } : null,
+    }
+  })
+
 const rawContactRecordSchema = rawContactSchema.extend({
   group_id: exactIdSchema.nullable().optional(),
   type_ids: z.array(exactIdSchema).optional(),
@@ -452,7 +467,7 @@ function normalizeDocument(
   value: unknown,
   options: NormalizeEntityOptions = {},
 ): Record<string, JsonValue> {
-  const document = rawDocumentSchema.parse(value)
+  const document = entity === 'expense' ? rawExpenseSchema.parse(value) : rawDocumentSchema.parse(value)
   const result: Record<string, JsonValue> = {
     kind: entity,
     id: id(document.id),

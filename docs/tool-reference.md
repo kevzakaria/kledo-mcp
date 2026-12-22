@@ -203,6 +203,11 @@ inspectable.
 | Warehouse | `warehouse` | Yes |
 | Unit | `unit` | No detail endpoint |
 
+For expenses, Kledo can return a contact summary with the ID on the expense
+itself. Both `kledo_query` and `kledo_get` use `contact.id` when present and
+fall back to the same expense's `contact_id`. If the contact is absent or
+neither ID is available, `party` is `null`. Malformed IDs still fail validation.
+
 Sales Invoice and Sales Order query and detail records include `salesPerson`
 (`id` plus a nullable `name`) and sanitized `tags` (`id` and `name` only; any
 other Kledo tag fields, such as color or ownership metadata, are stripped).
