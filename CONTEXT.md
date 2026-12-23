@@ -87,6 +87,12 @@ today in Jakarta. Future-dated bills are separate. A later payment can
 change this snapshot, so it cannot establish a historical closing balance.
 _Avoid_: Original purchase value, supplier cash out, receivable offset
 
+**Payment Due Schedule**:
+Current Supplier Payable grouped by the due date on each bill, counted in
+Jakarta calendar days from today. Bills without a due date form their own
+group. A due date alone cannot establish planned or actual payments.
+_Avoid_: Payment plan, cash out forecast, Historical Supplier Aging
+
 **Historical Supplier Aging**:
 Kledo's view of supplier balances grouped by age at a requested cutoff.
 A later batch payment can involve bills missing from an earlier view.

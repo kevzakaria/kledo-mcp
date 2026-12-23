@@ -186,6 +186,14 @@ dengan `contactIds` yang sama, tanpa `period`. Laporan memakai saldo saat
 dibaca dan tanggal hari ini di Jakarta. Tagihan bertanggal mendatang
 muncul terpisah di `excludedFuture`. Fitur ini belum ada di npm 0.6.0.
 
+Untuk melihat kapan tagihan itu jatuh tempo, pakai
+[`payment_due_schedule`](docs/tool-reference.md#payment-due-schedule)
+dengan `contactIds` yang sama. Laporan menampilkan sisa utang per tanggal
+serta enam kelompok jatuh tempo yang mencakup tagihan terlambat, hari ini,
+1 sampai 7 hari, 8 sampai 30 hari, lebih dari 30 hari, dan tanpa tanggal.
+Tanggal jatuh tempo bisa berbeda dari tanggal pembayaran aktual atau
+rencana pembayaran. Fitur ini juga belum ada di npm 0.6.0.
+
 Untuk tanggal lampau, `aged_payable` menampilkan ringkasan Kledo. Cek
 alokasi batch yang dibayar setelah tanggal laporan sebelum menyimpulkan
 saldo akhir. Lihat [batas verifikasi aging](docs/tool-reference.md#historical-supplier-aging).

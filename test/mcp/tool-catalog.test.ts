@@ -267,6 +267,7 @@ describe('Kledo MCP tool catalog', () => {
     expect(reportTool?.description).toMatch(/customer_cash_in.*invoice payments and sales order deposits/i)
     expect(reportTool?.description).toMatch(/invoice_cash_in.*net sales invoice receipts.*withholding/i)
     expect(reportTool?.description).toMatch(/payable_by_invoice.*contactIds.*today in Asia\/Jakarta/i)
+    expect(reportTool?.description).toMatch(/payment_due_schedule.*fall due.*not a payment plan/i)
     expect(reportTool?.description).toMatch(/supplier_cash_out.*contactIds.*individual and batch/i)
     expect(reportTool?.description).toMatch(/expense_cash_out.*ledger event date/i)
     expect(reportTool?.description).toMatch(
@@ -284,6 +285,7 @@ describe('Kledo MCP tool catalog', () => {
         enum: expect.arrayContaining([
           'supplier_cash_out',
           'payable_by_invoice',
+          'payment_due_schedule',
           'expense_cash_out',
           'invoice_settlement',
           'customer_cash_in',

@@ -341,6 +341,88 @@ matches. Pass 1 to 100 distinct string IDs to `kledo_report`.
   [`aged_payable`](#historical-supplier-aging) provides a separate summary. Never backdate a current
   invoice balance or infer the amount paid from a reduction in a bill.
 
+### Payment due schedule
+
+Use the source build for this report. It answers when the bills in
+[`payable_by_invoice`](#current-supplier-payables) fall due. Supplier
+selection, the `asOf` rule, checks, limits and currency handling are the same.
+
+```json
+{
+  "report": "payment_due_schedule",
+  "contactIds": ["801", "802"]
+}
+```
+
+This example shows the `data` field for a sample reporting date of
+2026-12-15. It covers one overdue bill, one bill without a due date and
+one future-dated bill. The live report always uses today in Jakarta.
+
+```json
+{
+  "invoiceCount": 2,
+  "totalsByCurrency": [{ "amount": "350.50", "currency": "IDR" }],
+  "buckets": [
+    { "bucket": "overdue", "invoiceCount": 1, "totalsByCurrency": [{ "amount": "100.50", "currency": "IDR" }] },
+    { "bucket": "due_today", "invoiceCount": 0, "totalsByCurrency": [] },
+    { "bucket": "due_in_1_to_7_days", "invoiceCount": 0, "totalsByCurrency": [] },
+    { "bucket": "due_in_8_to_30_days", "invoiceCount": 0, "totalsByCurrency": [] },
+    { "bucket": "due_after_30_days", "invoiceCount": 0, "totalsByCurrency": [] },
+    { "bucket": "unknown_due_date", "invoiceCount": 1, "totalsByCurrency": [{ "amount": "250.00", "currency": "IDR" }] }
+  ],
+  "dueDates": [
+    {
+      "dueDate": "2026-12-01",
+      "bucket": "overdue",
+      "invoiceCount": 1,
+      "totalsByCurrency": [{ "amount": "100.50", "currency": "IDR" }],
+      "invoices": [
+        {
+          "id": "7001",
+          "contactId": "801",
+          "documentNumber": "PI/FIXTURE/1",
+          "remaining": { "amount": "100.50", "currency": "IDR" },
+          "currencySource": "configured_base"
+        }
+      ]
+    },
+    {
+      "dueDate": null,
+      "bucket": "unknown_due_date",
+      "invoiceCount": 1,
+      "totalsByCurrency": [{ "amount": "250.00", "currency": "IDR" }],
+      "invoices": [
+        {
+          "id": "7002",
+          "contactId": "802",
+          "documentNumber": "PI/FIXTURE/2",
+          "remaining": { "amount": "250.00", "currency": "IDR" },
+          "currencySource": "configured_base"
+        }
+      ]
+    }
+  ],
+  "excludedFuture": { "invoiceCount": 1, "totalsByCurrency": [{ "amount": "75.00", "currency": "IDR" }] }
+}
+```
+
+- All amounts are remaining balances. A partially paid bill contributes only
+  what is still open.
+- The six buckets always appear in this order and never overlap. Days are
+  calendar days from today in Asia/Jakarta.
+- `dueDates` lists only dates with open bills, earliest first, with the null
+  group last. Bucket and due date counts each add up to `invoiceCount`. Their
+  totals add up to `totalsByCurrency` when every currency is known.
+- An unknown currency withholds the totals for its group. If the bill is
+  eligible, the overall total is also withheld (`totalsByCurrency: null`).
+  An unknown currency on a future invoice only affects `excludedFuture`.
+- `excludedFuture` covers open bills with an invoice date after today. They
+  appear in no bucket or due date. Use `payable_by_invoice` to list them, and
+  for billed totals, invoice dates and a summary per contact.
+- Both reports describe the same balances. Never add them together. A due
+  date does not show when payment is planned or made. Use `supplier_cash_out`
+  for recorded payments.
+
 ### Historical supplier aging
 
 Use `aged_payable` to quote the native supplier summary for a requested
@@ -578,7 +660,7 @@ with `SCHEMA_MISMATCH`, the same as any other unexpected field shape.
 
 ## Report catalog
 
-The 22 report names below are values of the `report` argument to
+The 23 report names below are values of the `report` argument to
 `kledo_report`. Choose the date and source that match the question.
 
 | Question | Report | Basis |
@@ -587,6 +669,7 @@ The 22 report names below are values of the `report` argument to
 | How much came in on invoices? | [`invoice_cash_in`](#invoice-cash-in) | Net invoice receipts by ledger date |
 | How much did customers pay including deposits? | [`customer_cash_in`](#customer-cash-in) | Invoice receipts plus sales order deposits by ledger date |
 | Which supplier bills remain open? | [`payable_by_invoice`](#current-supplier-payables) | Current remaining amounts with future bills separate |
+| When do open supplier bills fall due? | [`payment_due_schedule`](#payment-due-schedule) | Current remaining amounts by due date and bucket |
 | How much went to selected suppliers? | [`supplier_cash_out`](#supplier-cash-out) | Individual and batch purchase payments by ledger date |
 | How much went toward expenses? | [`expense_cash_out`](#expense-payments) | Expense payments by ledger date |
 
@@ -607,6 +690,7 @@ establish a balance per bill.
 - `customer_cash_in`
 - `supplier_cash_out`
 - `payable_by_invoice`
+- `payment_due_schedule`
 - `aged_receivable`
 - `receivable_by_invoice`
 - `aged_payable`
@@ -629,6 +713,7 @@ The MCP client chooses a tool. Users do not need to know Kledo endpoint names.
 | "What remains unpaid on expenses booked in August?" | `kledo_query` on `expense` filtered by `transactionDate` |
 | "How much was paid out for expenses in August, including instalments?" | `kledo_report` with `expense_cash_out` |
 | "Which bills do we still owe this supplier?" | Resolve supplier contacts, then `kledo_report` with `payable_by_invoice` and `contactIds` |
+| "What falls due to this supplier in the next 7 days?" | Resolve supplier contacts, then `kledo_report` with `payment_due_schedule` and `contactIds` |
 | "How much did we pay this supplier including batches?" | Resolve supplier contacts, then `kledo_report` with `supplier_cash_out`, `period` and `contactIds` |
 | "How much did customers pay including order deposits?" | `kledo_report` with `customer_cash_in` and a period |
 | "How much cash did we receive on sales invoices last month?" | `kledo_report` with `invoice_cash_in` and a period |
@@ -682,7 +767,7 @@ The catalog describes this source checkout. Check the connected server's
   Sales Invoice only;
 - Sales Invoice can opt into one bounded embedded PDF resource with safe
   metadata; the opaque upstream print locator is never returned or logged;
-- `kledo_report` routes 12 native reports plus the `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `expense_cash_out`, `sales_order_kpi`,
+- `kledo_report` routes 12 native reports plus the `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `payment_due_schedule`, `expense_cash_out`, `sales_order_kpi`,
   `dormant_customers`, `receivable_by_invoice`, and `item_price_analysis`
   semantic adapters;
 - paginated reports return signed cursors and non-paginated statements are never
@@ -691,7 +776,7 @@ The catalog describes this source checkout. Check the connected server's
   money as decimal strings.
 
 Most native report payloads remain Kledo-shaped JSON because the public OpenAPI
-document does not define their internal rows. `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `sales_by_person`, `expense_cash_out`,
+document does not define their internal rows. `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `payment_due_schedule`, `sales_by_person`, `expense_cash_out`,
 `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and `item_price_analysis` are
 strictly validated adapters.
 The dormancy adapter fully consumes two bounded `incomePerCustomer` windows,
