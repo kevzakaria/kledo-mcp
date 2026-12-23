@@ -107,7 +107,7 @@ const projectedFields: Record<KledoEntity, Set<string>> = {
   purchase_quote: new Set(commonDocumentFields),
   bank_transaction: new Set(commonDocumentFields),
   expense: new Set(commonDocumentFields),
-  contact: new Set(['displayName', 'companyName', 'personName', 'groupId', 'typeIds', 'archived']),
+  contact: new Set(['displayName', 'companyName', 'personName', 'groupId', 'typeIds', 'isVendor', 'archived']),
   product: new Set([
     'code',
     'name',

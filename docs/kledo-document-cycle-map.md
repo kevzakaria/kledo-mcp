@@ -101,6 +101,7 @@ Status IDs are entity-scoped and may be localized. Do not create one global
 | Document number | `ref_number` | `documentNumber` exact locator; legacy `reference` on generic records; `number` inside typed lineage |
 | Project or user reference | `memo` | `memo` on generic records; `projectReference` in `receivable_by_invoice` |
 | Party | `contact_id`, `contact` | Sanitized contact relation or report identity |
+| Contact roles | `type_ids` on the contact | `typeIds` and `isVendor`. Type 1 means vendor. An empty or missing list gives `isVendor: null`. The singular `type_id` is ignored. |
 | Transaction date | `trans_date` | `transactionDate` on records, `invoiceDate` on settled invoices |
 | First payment | `payment_date` | `firstPaymentDate` in `invoice_settlement`, possibly a non-cash application |
 | Sales Invoice settlement | `paid_date` | `settledOn` when the paid status, zero balance and other settlement checks agree |

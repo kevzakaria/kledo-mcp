@@ -332,6 +332,18 @@ bytes are included in the final frame budget calculation.
 - `pageInfo.hasMore` and `meta.complete` distinguish a page from a complete
   result.
 - Continuation cursors are opaque, signed, and bound to the original query.
+- Contact records derive `isVendor` from the full `type_ids` list. The
+  singular `type_id` can fall outside that list for a dual-role contact.
+  Missing types yield `null`. Contact queries warn about repeated or
+  conflicting IDs within one page. A search that has no match or returns a
+  possible vendor also carries a scope reminder. The server keeps no state
+  between pages, so the client combines results by ID and confirms the
+  [supplier contact scope](tool-reference.md#supplier-contact-scope).
+- A contact search leaves out one leading PT or CV when whitespace follows it
+  and at least three letters or digits remain. Each page still makes one
+  upstream search. The cursor is bound to the text as typed and the search
+  mode. `normalizeSupplierName: false` sends the typed text. Returned names
+  and searches on other entities are unchanged.
 - Sales and Purchase Invoice document lineage uses an explicit transaction-type
   registry. `relations[]` supplies the complete typed predecessor set and
   `parent_tran` identifies the immediate predecessor. Sales Invoice payment

@@ -39,6 +39,7 @@ import {
   type KledoGetResult,
 } from './gateway.js'
 import { salesCashIn } from './invoice-cash-in.js'
+import { contactQueryWarnings, contactSearchText } from './contact-scope.js'
 import { payableByInvoice, payableDate } from './payable-by-invoice.js'
 import { paymentDueSchedule } from './payment-due-schedule.js'
 import { invoiceSettlement } from './invoice-settlement.js'
@@ -1166,6 +1167,9 @@ function queryCursorRequest(input: KledoQueryInput): object {
     sort: input.sort,
     fields: input.fields,
     pageSize: input.pageSize,
+    ...(input.entity === 'contact' && input.search
+      ? { normalizeSupplierName: input.normalizeSupplierName !== false }
+      : {}),
   }
 }
 
@@ -2187,8 +2191,12 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
       if (input.search && !definition.supportsSearch) {
         invalid(`${input.entity} does not support search`)
       }
+      if (input.normalizeSupplierName !== undefined && (input.entity !== 'contact' || !input.search)) {
+        invalid('normalizeSupplierName requires entity contact with search')
+      }
       const url = new URL(definition.path, baseUrl)
-      if (input.search) url.searchParams.set('search', input.search)
+      const search = input.entity === 'contact' ? contactSearchText(input) : input.search
+      if (search) url.searchParams.set('search', search)
       applyQueryOptions(input, url)
 
       const requestedPage =
@@ -2253,12 +2261,11 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
           )
         }
       }
-      const items: Array<Record<string, JsonValue>> = rawItems.map((item) =>
-        projectQueryItem(
-          input,
-          normalizeEntityItem(input.entity, item, { currentUserNames, expenseBaseCurrency }),
-        ),
+      const records = rawItems.map((item) =>
+        normalizeEntityItem(input.entity, item, { currentUserNames, expenseBaseCurrency }),
       )
+      if (input.entity === 'contact') queryWarnings.push(...contactQueryWarnings(input, records))
+      const items = records.map((record) => projectQueryItem(input, record))
       const canContinue = hasMore && definition.pagination === 'page'
 
       return {

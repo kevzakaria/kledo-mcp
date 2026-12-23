@@ -11,7 +11,8 @@ with an opaque cursor tied to the original query.
 
 Important inputs include `entity`, optional `search`, bounded filters and sort
 keys, optional selected fields, `pageSize` with a default of 20 and maximum of
-100, and an opaque continuation `cursor`.
+100, and an opaque continuation `cursor`. Contact searches also accept
+[`normalizeSupplierName`](#legal-prefixes-in-contact-searches).
 
 ### Expense documents
 
@@ -50,6 +51,117 @@ Repeat the same query with `cursor` set to `pageInfo.nextCursor` while
 the number of unique records with `pageInfo.total`. A failed request
 cannot establish a zero balance. For dated cash movements, use
 [`expense_cash_out`](#expense-payments).
+
+### Supplier contact scope
+
+One supplier can appear in Kledo as several contacts, for example one per
+branch or one per spelling. Settle the exact contact IDs before running
+`supplier_cash_out`, `payable_by_invoice` or `payment_due_schedule`.
+Use the source build for `isVendor`, the contact warnings and the
+[legal prefix handling](#legal-prefixes-in-contact-searches).
+
+```json
+{
+  "entity": "contact",
+  "search": "PT. Vendor Demo",
+  "filters": [{ "field": "archived", "op": "eq", "value": true }],
+  "pageSize": 100
+}
+```
+
+1. Set `archived` to `true` so the search asks Kledo to include archived
+   contacts along with active ones. Leave out the `typeId` filter because a
+   contact can have several types.
+2. Repeat the query with `cursor` set to `pageInfo.nextCursor` until
+   `pageInfo.hasMore` is false. Compare the unique ID count for each search
+   with `pageInfo.total`. Restart if the count differs or the total changes.
+   If a retry still disagrees, flag the scope as incomplete.
+3. Search other spellings that overlap, such as a shorter name, an
+   abbreviation, a version with or without punctuation, and each branch name.
+   A single search can cover both dotted and undotted prefixes under
+   the rules below.
+4. Combine all results by exact `id` and count each ID once. If one ID comes
+   back with different details, read it with `kledo_get` and show the conflict.
+5. Show every candidate with the fields below and ask the user which ones
+   belong. Ask about each branch and each similar name.
+6. Pass the confirmed IDs as `contactIds`. The three supplier reports accept
+   1 to 100 distinct IDs.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Exact contact ID and the only key for combining results |
+| `companyName`, `personName` | Names as entered in Kledo. A branch is visible only when the name mentions it |
+| `groupId` | Contact group ID when Kledo has one |
+| `typeIds` | All contact types. `1` is vendor and `3` is customer |
+| `isVendor` | `true` when `typeIds` includes `1`, also for a contact that is a customer too. `null` when Kledo sent no types |
+| `archived` | `null` when Kledo sent no archive state |
+
+For example, the same supplier may appear as `PT. Vendor Demo`,
+`PT Vendor Demo` and `Vendor Demo`. The search above sends `Vendor Demo` and
+can return all three. Search `Vendor-Demo` separately. Keep distinct IDs even
+if the names match. Show the proposed and excluded contacts, with reasons, before
+asking which branches to include. A zero balance for one spelling can hide
+open bills under another. Until the user confirms the full scope, describe
+any zero balance as applying only to the selected IDs.
+
+Keep candidates with `isVendor` false or `null` visible to the user. An
+archived contact can still have open bills or older payments. A contact that
+is both vendor and customer can have receivables, which the supplier reports
+leave out. Report them separately.
+
+Use **Kontak** to confirm identities. Its **Anda Hutang** balance can
+include future invoices. For a current balance, compare `payable_by_invoice`
+with **Umur Hutang** on the same Jakarta date, including bills that are
+not yet due. Check `excludedFuture` by contact if the totals differ.
+
+| The server does | The client does |
+| --- | --- |
+| Checks each page and signs the cursor for the same query | Reads every page of every spelling |
+| Warns about repeated or conflicting IDs within one page | Finds repeats and conflicts across pages and searches |
+| Leaves out one leading PT or CV and warns that the search is broader | Tries every other spelling and rejects unrelated companies |
+| Derives `isVendor` from `typeIds` | Asks about unknown or unexpected vendor status |
+| Adds a scope reminder when a search has no match or returns possible vendors | Decides with the user which contacts belong |
+| Requires distinct, well-formed IDs and reads those contacts only | Passes only IDs the user confirmed |
+
+The server never groups contacts by name. A supplier report also accepts an
+ID that belongs to a customer or to no visible contact, and it cannot tell
+whether the list is complete. Contact results omit email, phone, address and
+tax ID. Contact warnings contain IDs without names.
+
+#### Legal prefixes in contact searches
+
+Every `contact` search leaves out one leading legal prefix by default, also
+when you look for a customer. Upper and lower case count the same. The rest
+of the text goes to Kledo as typed, including the branch and punctuation.
+npm 0.6.0 sends the full text, so search with and without the prefix there.
+
+| Search text | Sent to Kledo |
+| --- | --- |
+| `PT. Vendor Demo Cabang Utara` | `Vendor Demo Cabang Utara` |
+| `cv Vendor-Demo` | `Vendor-Demo` |
+| `P. T. Vendor Demo` or `C.V. Vendor Demo` | `Vendor Demo` |
+| `PT CV Vendor Demo` | `CV Vendor Demo` |
+| `Vendor PT Demo` | Unchanged because the prefix is not at the start |
+| `PT.Vendor Demo` or `PTPN Demo` | Unchanged because no space follows the prefix |
+| `P T Vendor Demo` or `P.T Vendor Demo` | Unchanged because the prefix is unclear |
+| `PT`, `PT.` or `PT AB` | Unchanged because fewer than three letters or digits remain |
+
+A shortened search can match other companies, customers and people. The result
+warns about this, and the user confirms the exact supplier IDs. Returned names
+keep their prefix, and contacts stay separate.
+
+Set `normalizeSupplierName` to `false` to search the text as typed. The option
+requires `entity: "contact"` and `search`. Keep it the same while following a
+cursor. If you change the mode, change the text or upgrade from an earlier
+build without this option, restart the contact search from the first page.
+
+```json
+{
+  "entity": "contact",
+  "search": "PT. Vendor Demo",
+  "normalizeSupplierName": false
+}
+```
 
 ## `kledo_get`
 
@@ -300,9 +412,9 @@ identify the missing evidence and leave those totals unconfirmed.
 
 ### Current supplier payables
 
-Use the source build for this report. Resolve all relevant supplier contacts
-with `kledo_query`, check branches and vendor roles and confirm ambiguous
-matches. Pass 1 to 100 distinct string IDs to `kledo_report`.
+Use the source build for this report. Settle the
+[supplier contact scope](#supplier-contact-scope) first, then pass the 1 to
+100 confirmed string IDs to `kledo_report`.
 
 ```json
 {
@@ -467,9 +579,9 @@ balance until the source of the difference is established.
 
 ### Supplier cash out
 
-Search `contact` using `kledo_query` first. Check all pages, company names,
-branches and vendor roles. Confirm ambiguous matches before grouping them.
-Pass 1 to 100 distinct string IDs and an inclusive posting period to `kledo_report`.
+Settle the [supplier contact scope](#supplier-contact-scope) first. Then pass
+the 1 to 100 confirmed string IDs and an inclusive posting period to
+`kledo_report`.
 
 ```json
 {
@@ -712,6 +824,7 @@ The MCP client chooses a tool. Users do not need to know Kledo endpoint names.
 | --- | --- |
 | "What remains unpaid on expenses booked in August?" | `kledo_query` on `expense` filtered by `transactionDate` |
 | "How much was paid out for expenses in August, including instalments?" | `kledo_report` with `expense_cash_out` |
+| "Which contacts belong to this supplier?" | `kledo_query` on `contact` for each spelling, then [ask the user to confirm](#supplier-contact-scope) |
 | "Which bills do we still owe this supplier?" | Resolve supplier contacts, then `kledo_report` with `payable_by_invoice` and `contactIds` |
 | "What falls due to this supplier in the next 7 days?" | Resolve supplier contacts, then `kledo_report` with `payment_due_schedule` and `contactIds` |
 | "How much did we pay this supplier including batches?" | Resolve supplier contacts, then `kledo_report` with `supplier_cash_out`, `period` and `contactIds` |
