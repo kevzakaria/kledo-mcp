@@ -366,17 +366,17 @@ function currencyMetadata(source: unknown): CurrencyMetadata {
   }
 }
 
-const supportedExpenseCodes = new Set(Intl.supportedValuesOf('currency'))
+const supportedCurrencyCodes = new Set(Intl.supportedValuesOf('currency'))
 
 // Kledo uses 0 as a base-currency marker. Only an operator who has verified
 // this tenant can supply its ISO code. Rate 1 alone is never sufficient.
-export function expenseCurrency(source: Record<string, unknown>, base?: string) {
+export function documentCurrency(source: Record<string, unknown>, base?: string) {
   const metadata = currencyMetadata(source)
   const nested = source.currency
   const directCode = currencyCode(source.currency_code)
   const { code: nestedCode, id: nestedId } = currencyMetadata({ currency: nested })
   const conflict =
-    (metadata.code != null && !supportedExpenseCodes.has(metadata.code)) ||
+    (metadata.code != null && !supportedCurrencyCodes.has(metadata.code)) ||
     (directCode != null && nestedCode != null && directCode !== nestedCode) ||
     (source.currency_id != null && nestedId != null && String(source.currency_id) !== nestedId)
   const rate = decimalSchema.safeParse(source.currency_rate)
@@ -425,7 +425,8 @@ export function normalizeMoney(
   return {
     amount: decimalString(amount),
     currency: metadata.code ?? null,
-    ...(metadata.id === undefined ? {} : { currencyId: metadata.id }),
+    // Zero marks Kledo's base currency. It is not a currency ID.
+    ...(metadata.id === undefined || metadata.id === '0' ? {} : { currencyId: metadata.id }),
     ...(metadata.name === undefined ? {} : { currencyName: metadata.name }),
   }
 }
@@ -496,6 +497,32 @@ export type NormalizeEntityOptions = {
   currentUserNames?: ReadonlyMap<string, string>
 }
 
+// Share the evidence rules across query, detail and report. Some detail
+// responses omit the transaction type. The settlement list requires it.
+const settlementAmount = decimalSchema.transform(decimalString)
+const zeroBalance = settlementAmount.refine((value) => compareDecimals(value, '0') === 0)
+export const salesSettlementEvidenceSchema = z
+  .object({
+    trans_type_id: exactIdSchema.transform(String).pipe(z.literal('5')).optional(),
+    status_id: exactIdSchema.transform(String).pipe(z.literal('3')),
+    amount_after_tax: settlementAmount.refine((value) => compareDecimals(value, '0') > 0),
+    due: zeroBalance,
+    paid_date: z.string().date(),
+    payment_date: z.string().date().nullish(),
+    valid: z.literal(true).optional(),
+    voided: z.literal(false).optional(),
+    reversed: z.literal(false).optional(),
+    deleted_at: z.null().optional(),
+    write_off: zeroBalance.nullish(),
+    write_off_transactions: z.array(z.unknown()).max(0).nullish(),
+  })
+  .refine((row) => !row.payment_date || row.payment_date <= row.paid_date)
+
+function explicitSettlementDate(document: z.infer<typeof rawDocumentSchema>): string | null {
+  const evidence = salesSettlementEvidenceSchema.safeParse(document)
+  return evidence.success ? evidence.data.paid_date : null
+}
+
 function normalizeDocument(
   entity: KledoEntity,
   value: unknown,
@@ -519,7 +546,7 @@ function normalizeDocument(
     Object.assign(result, normalizeSalesMetadata(value, options.currentUserNames))
   }
   const moneySource =
-    entity === 'expense' ? expenseCurrency(document, options.expenseBaseCurrency) : document
+    entity === 'expense' ? documentCurrency(document, options.expenseBaseCurrency) : document
   if (document.amount_after_tax !== null && document.amount_after_tax !== undefined) {
     result.total = normalizeMoney(document.amount_after_tax, moneySource)
   }
@@ -534,6 +561,9 @@ function normalizeDocument(
           : compareDecimals(remaining, total) >= 0
             ? 'unpaid'
             : 'partially_paid'
+      if (entity === 'sales_invoice' && result.paymentState === 'paid') {
+        result.settledOn = explicitSettlementDate(document)
+      }
     }
   }
   if (document.unbilled_amount !== null && document.unbilled_amount !== undefined) {
@@ -662,9 +692,9 @@ export function normalizeTransactionExtras(
   expenseOptions?: Pick<NormalizeEntityOptions, 'expenseBaseCurrency'>,
 ): NormalizedTransactionExtras {
   const detail = rawTransactionDetailExtrasSchema.parse(value)
-  const parent = expenseOptions ? expenseCurrency(detail, expenseOptions.expenseBaseCurrency) : detail
+  const parent = expenseOptions ? documentCurrency(detail, expenseOptions.expenseBaseCurrency) : detail
   const lineItems = detail.items.map((item) => {
-    const source = expenseOptions ? expenseCurrency(item, expenseOptions.expenseBaseCurrency) : item
+    const source = expenseOptions ? documentCurrency(item, expenseOptions.expenseBaseCurrency) : item
     const fallback =
       expenseOptions && Object.keys(item).some((key) => key.startsWith('currency'))
         ? undefined

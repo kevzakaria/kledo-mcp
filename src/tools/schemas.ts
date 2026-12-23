@@ -32,7 +32,11 @@ export const kledoReportNameSchema = z.enum([
   'balance_sheet',
   'profit_loss',
   'cash_flow',
+  'customer_cash_in',
+  'invoice_cash_in',
+  'supplier_cash_out',
   'expense_cash_out',
+  'invoice_settlement',
   'aged_receivable',
   'receivable_by_invoice',
   'aged_payable',
@@ -101,6 +105,7 @@ const KLEDO_QUERY_PROJECTION_FIELDS = [
   'total',
   'remaining',
   'paymentState',
+  'settledOn',
   'unbilled',
   'sourceUpdatedAt',
   'bankAccount',
@@ -160,6 +165,7 @@ const KLEDO_QUERY_SORT_COMPATIBILITY = [
 const KLEDO_QUERY_PROJECTION_COMPATIBILITY = [
   'Projection compatibility:',
   'sales_invoice,sales_order=reference,transactionDate,dueDate,shippingDate,party,memo,statusId,total,remaining,paymentState,unbilled,sourceUpdatedAt,bankAccount,transactionType,salesPerson,tags;',
+  'sales_invoice also accepts settledOn;',
   'purchase_invoice,purchase_order,sales_delivery,purchase_delivery,sales_quote,purchase_quote,bank_transaction,expense=reference,transactionDate,dueDate,shippingDate,party,memo,statusId,total,remaining,paymentState,unbilled,sourceUpdatedAt,bankAccount,transactionType;',
   'contact=displayName,companyName,personName,groupId,typeIds,archived;',
   'product=code,name,category,canSell,canPurchase,tracked,basePrice,salePrice;',
@@ -319,6 +325,19 @@ const cursorSchema = z.string().min(1).max(2048)
 const pageSizeSchema = z.number().int().min(1).max(100).default(20)
 const receivableCustomerPageSizeSchema = z.number().int().min(1).max(20).default(10)
 
+const supplierParameters = {
+  period: periodSchema,
+  contactIds: idsSchema
+    .min(1)
+    .refine((ids) => new Set(ids).size === ids.length, 'Use distinct supplier contact IDs'),
+}
+
+const settlementParameters = {
+  side: z.literal('sales'),
+  dateBasis: z.literal('paid_date'),
+  period: periodSchema,
+}
+
 export const kledoReportInputSchema = z.discriminatedUnion('report', [
   z
     .object({
@@ -353,7 +372,11 @@ export const kledoReportInputSchema = z.discriminatedUnion('report', [
       method: z.enum(['direct', 'indirect']).default('indirect'),
     })
     .strict(),
+  z.object({ report: z.literal('customer_cash_in'), period: periodSchema }).strict(),
+  z.object({ report: z.literal('invoice_cash_in'), period: periodSchema }).strict(),
+  z.object({ report: z.literal('supplier_cash_out'), ...supplierParameters }).strict(),
   z.object({ report: z.literal('expense_cash_out'), period: periodSchema }).strict(),
+  z.object({ report: z.literal('invoice_settlement'), ...settlementParameters }).strict(),
   z
     .object({
       report: z.literal('aged_receivable'),
@@ -546,11 +569,14 @@ export const kledoReportToolInputSchema = z
     pageSize: z.number().int().min(1).max(100).optional(),
     cursor: cursorSchema.optional(),
     interval: z.enum(['day', 'month', 'year']).optional(),
-    unitId: idSchema.optional(),
+    unitId: idSchema
+      .describe('Required for sales_by_period and purchases_by_period. Find it with kledo_query entity=unit.')
+      .optional(),
     contactIds: idsSchema.optional(),
+    side: z.literal('sales').describe('Required only for invoice_settlement.').optional(),
     dateBasis: z
-      .enum(['trans_date', 'shipping_date'])
-      .describe('Defaults to transaction date. Use shipping_date only when explicitly requested.')
+      .enum(['trans_date', 'shipping_date', 'paid_date'])
+      .describe('invoice_settlement requires paid_date. sales_by_person defaults to trans_date and also accepts shipping_date.')
       .optional(),
     salesPersonId: idSchema.optional(),
     salesPersonName: z
@@ -1058,6 +1084,203 @@ export const kledoGetOutputSchema = z
   })
   .strict()
 
+const invoiceSettlementOutputSchema = z.object({
+  report: z.literal('invoice_settlement'),
+  parameters: z.object(settlementParameters).strict(),
+  data: z.object({
+    invoiceCount: z.number().int().nonnegative(),
+    totalsByCurrency: z.array(normalizedMoneyOutputSchema).nullable(),
+    invoices: z.array(z.object({
+      id: idSchema,
+      documentNumber: z.string().min(1),
+      invoiceDate: isoDateSchema,
+      firstPaymentDate: isoDateSchema.nullable(),
+      settledOn: isoDateSchema,
+      invoiceTotal: normalizedMoneyOutputSchema,
+      currencySource: z.enum(['document', 'configured_base', 'unknown']),
+      hasLinkedReturn: z.boolean().describe('invoiceTotal is the full billed value, before the linked return.'),
+      paidInPeriod: z.null(),
+      outstandingAsOf: z.null(),
+    }).strict()).max(150),
+  }).strict(),
+  provenance: z.object({
+    endpoint: z.literal('/finance/invoices'),
+    dateBasis: z.literal('paid_date'),
+    firstPaymentDate: z.literal('payment_date'),
+    invoiceTotal: z.literal('amount_after_tax'),
+    pagesRead: z.number().int().positive(),
+  }).strict(),
+  meta: resultMetaSchema.extend({ source: z.literal('kledo_semantic_adapter') }),
+}).strict()
+
+const receiptSummary = {
+  eventCount: z.number().int().nonnegative(),
+  total: normalizedMoneyOutputSchema.describe('Net cash received after withholding.'),
+  grossAllocated: normalizedMoneyOutputSchema,
+  withheld: normalizedMoneyOutputSchema,
+}
+const cashCounts = {
+  accountCount: z.number().int().positive(),
+  excludedInvalidCount: z.number().int().nonnegative(),
+}
+const receiptEvent = z
+  .object({
+    id: idSchema,
+    documentNumber: z.string().min(1),
+    transactionDate: isoDateSchema,
+    bankAccountId: idSchema,
+    statusId: idSchema,
+    bankStatementLinked: z.boolean().nullable(),
+    amount: normalizedMoneyOutputSchema,
+    grossAllocated: normalizedMoneyOutputSchema,
+    withheld: normalizedMoneyOutputSchema,
+  })
+  .strict()
+const invoiceReceipts = z
+  .object({
+    ...receiptSummary,
+    invoiceCount: z.number().int().nonnegative(),
+    events: z
+      .array(
+        receiptEvent.extend({
+          allocations: z
+            .array(
+              z
+                .object({
+                  invoiceId: idSchema,
+                  documentNumber: z.string().min(1),
+                  invoiceDate: isoDateSchema,
+                  amount: normalizedMoneyOutputSchema,
+                })
+                .strict(),
+            )
+            .min(1),
+        }),
+      )
+      .max(100),
+  })
+  .strict()
+const cashProvenance = z
+  .object({
+    ledger: z.literal('/finance/bankTrans'),
+    dateBasis: z.literal('trans_date'),
+    cashAmount: z.literal('amount_after_tax'),
+    withholdingSource: z.literal('witholdings'),
+  })
+  .strict()
+const invoiceCashInOutputSchema = z
+  .object({
+    report: z.literal('invoice_cash_in'),
+    parameters: z.object({ period: periodSchema }).strict(),
+    data: invoiceReceipts.extend(cashCounts),
+    provenance: cashProvenance.extend({
+      transactionTypeId: z.literal('17'),
+      allocationSource: z.literal('/finance/invoices/{id}.relations'),
+    }),
+    meta: resultMetaSchema.extend({ source: z.literal('kledo_semantic_adapter') }),
+  })
+  .strict()
+
+const customerCashInOutputSchema = invoiceCashInOutputSchema.extend({
+  report: z.literal('customer_cash_in'),
+  data: z
+    .object({
+      ...cashCounts,
+      ...receiptSummary,
+      invoicePayments: invoiceReceipts,
+      salesOrderDeposits: z
+        .object({
+          ...receiptSummary,
+          orderCount: z.number().int().nonnegative(),
+          events: z
+            .array(
+              receiptEvent.extend({
+                allocations: z
+                  .array(
+                    z
+                      .object({
+                        orderId: idSchema,
+                        documentNumber: z.string().min(1),
+                        orderDate: isoDateSchema,
+                        amount: normalizedMoneyOutputSchema,
+                      })
+                      .strict(),
+                  )
+                  .length(1),
+              }),
+            )
+            .max(100),
+        })
+        .strict(),
+    })
+    .strict(),
+  provenance: cashProvenance.extend({
+    transactionTypeIds: z.array(z.enum(['17', '23'])).length(2),
+    invoiceSource: z.literal('/finance/invoices/{id}.relations'),
+    orderSource: z.literal('/finance/orders/{id}.transactions'),
+  }),
+})
+
+const supplierSummary = z
+  .object({
+    eventCount: z.number().int().nonnegative(),
+    invoiceCount: z.number().int().nonnegative(),
+    total: normalizedMoneyOutputSchema,
+  })
+  .strict()
+const supplierCashOutOutputSchema = z
+  .object({
+    report: z.literal('supplier_cash_out'),
+    parameters: z.object(supplierParameters).strict(),
+    data: supplierSummary.extend({
+      ...cashCounts,
+      individualPayments: supplierSummary,
+      batchPayments: supplierSummary,
+      events: z
+        .array(
+          z
+            .object({
+              id: idSchema,
+              contactId: idSchema,
+              transactionTypeId: z.enum(['16', '241']),
+              transactionDate: isoDateSchema,
+              bankAccountId: idSchema,
+              bankStatementLinked: z.boolean().nullable(),
+              paymentNumber: z.string().nullable(),
+              joinedInvoiceNumber: z.string().nullable(),
+              amount: normalizedMoneyOutputSchema,
+              allocations: z
+                .array(
+                  z
+                    .object({
+                      invoiceId: idSchema,
+                      documentNumber: z.string(),
+                      invoiceDate: isoDateSchema,
+                      amount: normalizedMoneyOutputSchema,
+                    })
+                    .strict(),
+                )
+                .min(1)
+                .max(100),
+            })
+            .strict(),
+        )
+        .max(100),
+    }),
+    provenance: z
+      .object({
+        ledger: z.literal('/finance/bankTrans'),
+        dateBasis: z.literal('trans_date'),
+        transactionTypeIds: z.array(z.enum(['16', '241'])).length(2),
+        individualSource: z.literal('/finance/purchaseInvoices/{id}.relations'),
+        batchSource: z.literal('/finance/joinedPurchaseInvoices/{id}.transactions'),
+        allocationSource: z.literal('/finance/bankTrans/{id}.allocations'),
+      })
+      .strict(),
+    meta: resultMetaSchema.extend({ source: z.literal('kledo_semantic_adapter') }),
+  })
+  .strict()
+
 const expenseCashOutOutputSchema = z
   .object({
     report: z.literal('expense_cash_out'),
@@ -1095,7 +1318,11 @@ const expenseCashOutOutputSchema = z
 const otherKledoReportOutputSchema = z
   .object({
     report: kledoReportNameSchema.exclude([
+      'customer_cash_in',
+      'invoice_cash_in',
       'expense_cash_out',
+      'supplier_cash_out',
+      'invoice_settlement',
       'sales_by_person',
       'sales_order_kpi',
       'dormant_customers',
@@ -1111,6 +1338,10 @@ const otherKledoReportOutputSchema = z
 
 export const kledoReportOutputSchema = z.discriminatedUnion('report', [
   expenseCashOutOutputSchema,
+  supplierCashOutOutputSchema,
+  invoiceCashInOutputSchema,
+  customerCashInOutputSchema,
+  invoiceSettlementOutputSchema,
   salesByPersonReportOutputSchema,
   salesOrderKpiReportOutputSchema,
   dormantCustomersReportOutputSchema,

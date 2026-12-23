@@ -123,7 +123,7 @@ Pasang dan konfigurasikan kledo-mcp dari https://github.com/kevzakaria/kledo-mcp
 Server memerlukan `KLEDO_API_BASE_URL` dan `KLEDO_API_TOKEN` di environment
 proses. [Panduan konfigurasi](docs/configuration.md#environment-variables)
 mencakup secret manager, identity cache, debug, dan opsi
-`KLEDO_EXPENSE_BASE_CURRENCY`. Verifikasi base currency tenant sebelum
+`KLEDO_EXPENSE_BASE_CURRENCY` serta `KLEDO_INVOICE_BASE_CURRENCY`. Verifikasi base currency tenant sebelum
 mengaktifkan opsi ini. Jika bukti currency kurang, MCP mengembalikan `null`.
 
 ## Tiga tool read-only
@@ -138,6 +138,36 @@ Tidak ada tool untuk membuat atau mengubah record, mengganti tenant saat tool
 dipanggil, mengirim pesan, mengekspor file, atau menjalankan HTTP request bebas.
 Daftar entity, report, contoh pertanyaan, dan status implementasi ada di
 [referensi tool](docs/tool-reference.md).
+
+### Pelunasan invoice penjualan
+
+Untuk melihat invoice yang lunas selama periode tertentu, gunakan
+[`kledo_report` dengan `invoice_settlement`](docs/tool-reference.md#sales-invoice-settlement),
+`side: "sales"`, `dateBasis: "paid_date"`, dan `period`. Nilainya mencakup
+seluruh tagihan yang lunas, termasuk cicilan yang diterima di periode sebelumnya.
+Gunakan `kledo_get` dengan `payment_events` untuk menelusuri tiap pembayaran.
+
+### Penerimaan invoice
+
+Untuk menghitung uang masuk dari pembayaran invoice, gunakan
+[`kledo_report` dengan `invoice_cash_in`](docs/tool-reference.md#invoice-cash-in)
+dan `period`. Report mencakup cicilan tagihan lama. `total` menunjukkan jumlah
+neto yang tercatat di Kas & Bank sesudah pemotongan. DP pemesanan penjualan
+dan transfer antar rekening dikecualikan. Cek mutasi untuk konfirmasi bank.
+
+Untuk total pembayaran invoice **dan** DP sales order, gunakan
+[`customer_cash_in`](docs/tool-reference.md#customer-cash-in). Hasilnya sudah
+mencakup `invoice_cash_in`. Jangan jumlahkan kedua report. DP dihitung saat
+diterima, satu kali saja.
+
+### Pembayaran supplier
+
+Cari seluruh kontak supplier dengan `kledo_query` untuk `contact`. Periksa
+nama perusahaan dan cabang, lalu kirim `contactIds` dan `period` ke
+[`supplier_cash_out`](docs/tool-reference.md#supplier-cash-out) melalui
+`kledo_report`. Hasilnya memisahkan pembayaran individual dan gabungan
+berdasarkan tanggal debit, termasuk cicilan invoice lama. DP pembelian,
+biaya, dan transfer internal dikecualikan.
 
 ### Biaya dan cash out
 

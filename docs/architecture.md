@@ -335,11 +335,42 @@ bytes are included in the final frame budget calculation.
   event is returned.
 - Native report rows remain Kledo-shaped when their schema is undocumented,
   except for explicitly validated adapters such as `sales_by_person`,
-  `expense_cash_out`, `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and
+  `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `expense_cash_out`, `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and
   `item_price_analysis`.
 - `sales_by_person` validates Kledo's current flat response, keeps nested user
   PII out of normalized output, and applies the signed cursor locally because
   the upstream report does not return pagination metadata.
+- `invoice_settlement` reads Sales Invoices with both inclusive paid-date bounds.
+  Every row requires type 5, status 3, zero due, and an explicit in-range
+  `paid_date`. It checks page counts, unique identities, and each single-currency
+  page against its own `grand_subtotal.amount_after_tax` when currency is known.
+  The source provides no atomic snapshot. A same-count concurrent update can
+  escape these checks. Compare independent UI snapshots for reconciliation.
+- `invoice_cash_in` scans category 1 accounts, including archived accounts,
+  for valid type 17 credits with status 31 or 32. Each receipt must agree
+  with its bank detail and a type 17 relation on each allocated sales invoice.
+  A relation describes the posting. The bank detail item identifies the
+  individual gross allocation via `finance_account_id`. The receipt's
+  `amount` must equal the allocation sum. Subtract the sum of
+  `witholdings[].witholding_amount` using exact decimals and verify it against
+  the ledger credit `amount_after_tax`. The top-level withholding field can
+  be zero for transactions with deductions. Only net credits enter `total`.
+  Reads of the same invoice are shared within a single call.
+- `customer_cash_in` uses one ledger scan for types 17 and 23, with shared
+  receipt IDs, currency checks and read limits. Type 17 uses the same invoice
+  checks. Type 23 must allocate to one sales order (type 6, status 5, 6 or 7).
+  Both its relation and its child transaction must identify the receipt.
+  The child must link back to that order via `business_tran_id`. Reject
+  deductions on deposits, conflicting links and ambiguous allocations.
+  Never count an application of an existing deposit as a new receipt.
+- `supplier_cash_out` selects valid type 16 and 241 debits by ledger date
+  and exact contact ID before reading details. A type 16 item identifies a
+  Purchase Invoice whose reciprocal relation must agree with the debit.
+  A type 241 item identifies a Joined Purchase Invoice (type 240).
+  Match its payment in `transactions[]` and join the bank detail's
+  `allocations[]` to member invoices by ID and number, independent of order.
+  The sum of allocations must equal the debit magnitude. A joined invoice
+  can receive instalments. Its entire balance is never added to cash out.
 - `expense_cash_out` enumerates category 1 accounts from `/finance/accounts`
   and reads `/finance/bankTrans` by account, date and transaction type 15.
   It counts `valid: false` entries separately. Valid debits must have

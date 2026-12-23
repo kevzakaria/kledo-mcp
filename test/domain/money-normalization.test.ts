@@ -23,4 +23,11 @@ describe('money currency metadata', () => {
       normalizeMoney('12.50', { currency_id: 9 }, { currency: { id: 2, code: 'USD' } }),
     ).toEqual({ amount: '12.50', currency: null, currencyId: '9' })
   })
+
+  it('keeps the zero base-currency marker out of currency IDs', () => {
+    expect(normalizeMoney('12.50', { currency_id: 0, currency_code: 'IDR' })).toEqual({
+      amount: '12.50',
+      currency: 'IDR',
+    })
+  })
 })

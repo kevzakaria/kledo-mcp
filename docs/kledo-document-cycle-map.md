@@ -17,6 +17,8 @@ flowchart LR
     PQ[Purchase Quote\nPQ - type 63] --> PO[Purchase Order\nPO - type 2]
     PO --> PD[Purchase Delivery\nPD - type 8]
     PD --> PI[Purchase Invoice\nPI - type 3]
+    PI --> JPI[Joined Purchase Invoice\nJPI - type 240]
+    JPI --> JP[Batch Payment\ntype 241]
     PI --> PP[Purchase Payment\nPP - type 16]
 
     EXP["Expense<br/>Type 1"] --> EP["Expense Payment<br/>Type 15"]
@@ -40,8 +42,12 @@ data returned by Kledo instead of inferring a parent from diagram position.
 | PO | `GET /finance/purchaseOrders` | `GET /finance/purchaseOrders/{id}` | `purchase_order` query/get |
 | PD | `GET /finance/purchaseDeliveries` | `GET /finance/purchaseDeliveries/{id}` | `purchase_delivery` query/get |
 | PI | `GET /finance/purchaseInvoices?trans_type_ids=3` | `GET /finance/purchaseInvoices/{id}` | `purchase_invoice` query/get; `document_lineage` and `payment_events` includes |
+| Supplier Cash Out | `GET /finance/bankTrans` by account, period and types 16 and 241 | Bank items link to `GET /finance/purchaseInvoices/{id}` or `GET /finance/joinedPurchaseInvoices/{id}` | `kledo_report` with `supplier_cash_out` and explicit contact IDs |
 | PP | Not exposed as a standalone list | Purchase Invoice `relations[]` and `transactions[]` | `purchase_invoice` get with `payment_events` |
 | Expense | `GET /finance/expenses` | `GET /finance/expenses/{id}` | `expense` query, then get by returned `id` |
+| Customer Cash In | `GET /finance/bankTrans` by account, period and types 17 and 23 | Invoice Cash In plus deposits matched to Sales Order `relations[]` and `transactions[]` via `GET /finance/orders/{id}` | `kledo_report` with `customer_cash_in` |
+| Invoice Cash In | `GET /finance/bankTrans` by account, period and type 17 | `GET /finance/bankTrans/{id}` matched to Sales Invoice `relations[]` | `kledo_report` with `invoice_cash_in` |
+| Sales Invoice Settlement | `GET /finance/invoices` by `paid_date_from` and `paid_date_to` | `paid_date` with paid status and zero due | `kledo_report` with `invoice_settlement` |
 | Expense Payment | `GET /finance/bankTrans` by account, period and type 15 | `GET /finance/bankTrans/{id}` matched to expense `transactions[]` | `kledo_report` with `expense_cash_out` |
 
 Purchase payments are joined from the Purchase Invoice detail response. Sales

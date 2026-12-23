@@ -163,6 +163,7 @@ describe('kledo_query sales invoices', () => {
           total: { amount: '250000', currency: null },
           remaining: { amount: '0', currency: null },
           paymentState: 'paid',
+          settledOn: null,
           sourceUpdatedAt: null,
         },
       ],

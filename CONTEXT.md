@@ -50,6 +50,15 @@ _Avoid_: Sales Order, Sales Invoice
 A customer billing document that creates or settles a receivable.
 _Avoid_: Payment, collected revenue
 
+**Sales Invoice Settlement**:
+Kledo explicitly records a full settlement on the Sales Invoice's `paid_date`.
+The invoice contributes its entire after-tax value to the period containing
+that date. Cash receipts may have occurred across several periods. A single
+invoice exposes the same date as `settledOn` when the evidence is consistent.
+A credit memo can settle part of the invoice without any cash receipt.
+Kledo's first payment date can reflect this credit.
+_Avoid_: First Payment Date, Last Payment Event, Collected Cash
+
 **Invoice Payment (IP)**:
 A receipt applied to a Sales Invoice.
 _Avoid_: Invoice, order value
@@ -75,6 +84,12 @@ _Avoid_: Purchase Payment
 **Purchase Payment (PP)**:
 A payment applied to a Purchase Invoice.
 _Avoid_: Purchase Invoice, purchase value
+
+**Supplier Cash Out**:
+Individual Purchase Payments (type 16) plus joined purchase invoice payments
+(type 241) by ledger date for selected contacts. A Joined Purchase Invoice
+(JPI, type 240) groups invoices. Each debit counts once.
+_Avoid_: Purchase value, expense payment, purchase deposit
 
 ## Expenses
 
@@ -119,8 +134,16 @@ The value billed through Sales Invoices in a period.
 _Avoid_: Booked Order Value, collected cash
 
 **Collected Cash**:
-The value of Invoice Payments received in a period.
-_Avoid_: Invoice value, order value
+The net value of type 17 Invoice Payments credited to visible cash and bank
+accounts by ledger date. Count a receipt once, even when it reduces several
+invoices. Gross allocations less withholding must match the net credit.
+_Avoid_: Sales Order deposit, invoice settlement value, bank-confirmed receipts
+
+**Customer Cash In**:
+Collected Cash plus verified type 23 Sales Order deposits credited by ledger
+date. Count each posting once. Applying an existing deposit to an invoice
+does not generate another receipt.
+_Avoid_: Revenue, transfers, total ledger credits, bank-confirmed receipts
 
 **Outstanding Receivable**:
 The unpaid Sales Invoice balance reported by Kledo as of an explicit date. A

@@ -135,8 +135,8 @@ Install and configure kledo-mcp from https://github.com/kevzakaria/kledo-mcp.
 The server requires `KLEDO_API_BASE_URL` and `KLEDO_API_TOKEN` in its process
 environment. The [configuration guide](docs/configuration.md#environment-variables)
 covers secret managers, identity caching, diagnostics and the optional
-`KLEDO_EXPENSE_BASE_CURRENCY`. Verify the tenant's base currency before
-enabling this setting. Insufficient currency evidence leaves the code `null`.
+`KLEDO_EXPENSE_BASE_CURRENCY` and `KLEDO_INVOICE_BASE_CURRENCY`. Verify the tenant's base currency before
+enabling either setting. Insufficient currency evidence leaves the code `null`.
 
 ## Three read-only tools
 
@@ -150,6 +150,32 @@ I do not expose tools that create or modify records, switch tenants during a
 call, send messages, export files, or issue arbitrary HTTP requests. Read the
 [tool reference](docs/tool-reference.md) for supported entities, reports,
 examples, and current implementation status.
+
+### Sales invoice settlement
+
+Use [`kledo_report` with `invoice_settlement`](docs/tool-reference.md#sales-invoice-settlement),
+`side: "sales"`, `dateBasis: "paid_date"` and a `period` to find invoices settled
+during that period. The full invoice value includes instalments received in
+earlier periods. Use `kledo_get` with `payment_events` for individual receipts.
+
+### Invoice cash in
+
+Use [`kledo_report` with `invoice_cash_in`](docs/tool-reference.md#invoice-cash-in)
+and a `period` for net sales invoice receipts in the cash and bank ledger.
+This includes instalments on older invoices and excludes order deposits and
+internal transfers. Use bank statements to confirm receipt at the bank.
+
+Use [`customer_cash_in`](docs/tool-reference.md#customer-cash-in) for the combined
+total and separate invoice and sales order deposit subtotals. It already
+includes `invoice_cash_in`. Count deposits once when received.
+
+### Supplier payments
+
+Find all supplier contacts with `kledo_query` on `contact`. Check companies
+and branches, then pass `contactIds` and `period` to `kledo_report` with
+[`supplier_cash_out`](docs/tool-reference.md#supplier-cash-out). It separates
+individual and batch payments by debit date, including instalments on older
+invoices. It excludes purchase deposits, expenses and transfers.
 
 ### Expenses and cash out
 
