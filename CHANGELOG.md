@@ -11,6 +11,39 @@ curated wording below.
 
 Nothing yet.
 
+## [0.6.0] - 2026-12-23
+
+This release separates the value of settled sales invoices from cash
+received or paid during the same period. The three MCP tools remain
+read-only. Existing configurations work without a migration.
+
+### Added
+
+- Use `invoice_settlement` in `kledo_report` for the full billed value of
+  sales invoices settled by Kledo's explicit `paid_date`. Linked sales
+  returns are flagged and the report keeps the full invoice value.
+- Use `invoice_cash_in` for net invoice receipts by ledger date, including
+  partial payments. Use `customer_cash_in` for those same receipts plus
+  sales order deposits, with a separate breakdown for each group.
+- Use `supplier_cash_out` for individual and batch payments on purchase
+  invoices across selected supplier contacts. Each debit counts once.
+  Confirm bank settlement separately against bank statements.
+- `kledo_get` and `kledo_query` expose `settledOn` on paid sales invoices.
+  Missing or inconsistent settlement evidence leaves the date null.
+  Invoice detail warns when an applied credit memo is excluded from
+  direct cash receipts.
+- Set `KLEDO_INVOICE_BASE_CURRENCY` only after verifying the tenant's base
+  currency. The setting is optional.
+- The source repository includes a bilingual evaluation suite that runs
+  MCP clients against synthetic fixtures.
+
+### Fixed
+
+- Invoice payment events accept Kledo's zero base-currency marker.
+  The receivables aging report explains which buckets are overdue and
+  how to avoid counting the outstanding total twice
+  ([#47](https://github.com/kevzakaria/kledo-mcp/pull/47)).
+
 ## [0.5.0] - 2026-12-22
 
 This release adds expense payment reporting to the three read-only MCP tools.
@@ -151,7 +184,8 @@ payment events, or relation types should check the notes below.
   ([#1](https://github.com/kevzakaria/kledo-mcp/pull/1),
   [#2](https://github.com/kevzakaria/kledo-mcp/pull/2)).
 
-[Unreleased]: https://github.com/kevzakaria/kledo-mcp/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/kevzakaria/kledo-mcp/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/kevzakaria/kledo-mcp/releases/tag/v0.6.0
 [0.5.0]: https://github.com/kevzakaria/kledo-mcp/releases/tag/v0.5.0
 [0.4.1]: https://github.com/kevzakaria/kledo-mcp/tree/v0.4.1
 [0.4.0]: https://github.com/kevzakaria/kledo-mcp/releases/tag/v0.4.0

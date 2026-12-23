@@ -230,6 +230,7 @@ dan [dokumen arsitektur repo](docs/architecture.md).
 
 Riwayat lengkap ada di [CHANGELOG.md](CHANGELOG.md).
 
+- **0.6.0** (2026-12-23) Empat report baru memisahkan nilai invoice yang lunas, penerimaan invoice, penerimaan customer termasuk DP sales order, dan pembayaran supplier secara individual atau batch. [#47](https://github.com/kevzakaria/kledo-mcp/pull/47)
 - **0.5.0** (2026-12-22) Report `expense_cash_out` menghitung pembayaran biaya sesuai tanggal transaksi Kas & Bank, termasuk cicilan lintas bulan. Base currency untuk biaya bisa dikonfigurasi per tenant. ([#45](https://github.com/kevzakaria/kledo-mcp/pull/45)).
 - **0.4.1** (2026-11-17): `kledo_query` memakai nama salesperson terbaru seperti `kledo_get`, lineage Sales Invoice tidak lagi memuat delivery saudara yang ditagih di invoice lain, serta zod dan MCP SDK diperbarui dengan perbaikan keamanan ([#39](https://github.com/kevzakaria/kledo-mcp/pull/39) sampai [#43](https://github.com/kevzakaria/kledo-mcp/pull/43)).
 - **0.4.0** (2026-11-17): record Sales Order dan Sales Invoice sama persis antara `kledo_query` dan `kledo_get`; `salesPerson` mengikuti `sales_id`, line item selalu punya `unit` dan `taxRate`, ada `unbilled` di detail Sales Order, tipe induk dokumen tidak lagi ditebak, `kledo_get` tidak lagi gagal di Sales Invoice lama, dan `unit` line item terisi nama satuan ([#24](https://github.com/kevzakaria/kledo-mcp/pull/24) sampai [#37](https://github.com/kevzakaria/kledo-mcp/pull/37)).

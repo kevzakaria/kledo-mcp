@@ -224,6 +224,7 @@ locator stays internal.
 
 Full history lives in [CHANGELOG.md](CHANGELOG.md).
 
+- **0.6.0** (2026-12-23) Four new reports cover settled sales invoices, invoice receipts, customer receipts including sales order deposits, and individual or batch supplier payments. [#47](https://github.com/kevzakaria/kledo-mcp/pull/47)
 - **0.5.0** (2026-12-22) The `expense_cash_out` report counts payments by ledger date, including instalments on older expenses. Operators can configure a verified base currency for expenses. ([#45](https://github.com/kevzakaria/kledo-mcp/pull/45)).
 - **0.4.1** (2026-11-17): `kledo_query` returns the current salesperson name like `kledo_get`, Sales Invoice lineage drops sibling deliveries billed elsewhere, and zod and the MCP SDK are updated with security fixes ([#39](https://github.com/kevzakaria/kledo-mcp/pull/39) to [#43](https://github.com/kevzakaria/kledo-mcp/pull/43)).
 - **0.4.0** (2026-11-17): Sales Order and Sales Invoice records match between `kledo_query` and `kledo_get`; `salesPerson` follows `sales_id`, line items always carry `unit` and `taxRate`, Sales Order detail returns `unbilled`, parent document types are no longer guessed, `kledo_get` no longer fails on older Sales Invoices, and line item `unit` carries the unit name ([#24](https://github.com/kevzakaria/kledo-mcp/pull/24) to [#37](https://github.com/kevzakaria/kledo-mcp/pull/37)).
