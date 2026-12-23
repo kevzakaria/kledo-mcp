@@ -3145,6 +3145,13 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
           if (input.report === 'aged_receivable') {
             const salesPersonId = oneId(input.salesPersonIds, 'salesPersonIds')
             if (salesPersonId) wireParameters.set('sales_id', salesPersonId)
+            reportWarnings = [
+              'Keys in each due object: -1 is the total outstanding, -2 is not yet due, and 0 to 4 are overdue by less than one month, 1-2, 2-3, 3-4 and more than 4 months. Do not add -1 to the other keys.',
+            ]
+          } else {
+            reportWarnings = [
+              'Native supplier aging summary. Historical invoice coverage is unverified. Check later batch payments and adjustments before treating this as a closing balance. Do not assume receivable bucket meanings.',
+            ]
           }
           parameters.asOf = input.asOf
           parameters.pageSize = requestedPageSize
@@ -3931,12 +3938,7 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
             ...(options.tenant ? { tenant: options.tenant } : {}),
             source: 'kledo_native_report',
             complete: !hasMore,
-            warnings:
-              input.report === 'aged_receivable'
-                ? [
-                    'Keys in each due object: -1 is the total outstanding, -2 is not yet due, and 0 to 4 are overdue by less than one month, 1-2, 2-3, 3-4 and more than 4 months. Do not add -1 to the other keys.',
-                  ]
-                : [],
+            warnings: [...reportWarnings],
           },
         }
       }

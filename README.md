@@ -186,6 +186,10 @@ dengan `contactIds` yang sama, tanpa `period`. Laporan memakai saldo saat
 dibaca dan tanggal hari ini di Jakarta. Tagihan bertanggal mendatang
 muncul terpisah di `excludedFuture`. Fitur ini belum ada di npm 0.6.0.
 
+Untuk tanggal lampau, `aged_payable` menampilkan ringkasan Kledo. Cek
+alokasi batch yang dibayar setelah tanggal laporan sebelum menyimpulkan
+saldo akhir. Lihat [batas verifikasi aging](docs/tool-reference.md#historical-supplier-aging).
+
 ### Biaya dan cash out
 
 | Pertanyaan | Tool dan filter |

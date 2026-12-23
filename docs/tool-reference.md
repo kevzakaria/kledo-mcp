@@ -287,7 +287,7 @@ The inclusive period applies to the cash and bank posting date.
 3. Which cash debits paid this principal during the period, including batch
    payments and older bills? Match allocations to invoices and count each
    debit once. Show statement linkage separately.
-4. What is outstanding as of the cutoff in `aged_payable`? Separate overdue,
+4. What does [supplier aging](#historical-supplier-aging) show at the cutoff? Separate overdue,
    due today, next seven days and later by due date. Reconcile opening plus
    new bills less payments and credits to closing. Explain any residual.
 5. What are MTD and YTD gross and net profit in `profit_loss`? How do net
@@ -338,8 +338,50 @@ matches. Pass 1 to 100 distinct string IDs to `kledo_report`.
   Over 100 pages or 500 open bills including future invoices fails the scan.
   Narrow the contact selection if needed. No partial total is returned.
 - Use `supplier_cash_out` for ledger debits. For a historical cutoff,
-  `aged_payable` provides a separate summary. Never backdate a current
+  [`aged_payable`](#historical-supplier-aging) provides a separate summary. Never backdate a current
   invoice balance or infer the amount paid from a reduction in a bill.
+
+### Historical supplier aging
+
+Use `aged_payable` to quote the native supplier summary for a requested
+date. Label it as the reported aging view. An earlier closing balance
+requires independent reconciliation.
+
+```json
+{
+  "report": "aged_payable",
+  "asOf": "2026-08-31",
+  "warehouseIds": ["2"],
+  "pageSize": 20
+}
+```
+
+Continue with `pageInfo.nextCursor` while `hasMore` is true. Keep the date,
+warehouse selection and page size unchanged. Omit `warehouseIds` for the
+unfiltered report. This mode has no contact filter or invoice drill-down.
+`meta.complete` describes pagination. It cannot certify financial coverage.
+
+| Source | Supported use | Limit |
+| --- | --- | --- |
+| `payable_by_invoice` | Visible current balances per bill | Invoice and payment date filters cannot restore an earlier balance. |
+| `aged_payable` | Native rows on the requested date | Routing and pagination are fixture-tested. Live field meanings, currency and warehouse handling remain unverified for this endpoint. |
+| **Umur Hutang** in the UI | Cross-check vendor totals and detail by due date | A read-only comparison found earlier bills absent from the older view after later batch payments. The cause is unconfirmed. |
+| `supplier_cash_out` | Individual and batch debits with invoice allocations | A debit explains a cash movement. It cannot establish the opening balance or explain every adjustment. |
+
+For a historical check, compare two cutoffs using the same vendor IDs,
+warehouse scope and verified currency. Include vendors whose current
+balance is zero. In the UI, open each vendor's separate detail from page
+one, check unique bill numbers against the displayed count and compare
+each remaining amount. Check both upcoming and overdue columns. In the
+observed UI the **Total** column alone omitted amounts not yet due. Do
+not transfer UI column meanings or receivable keys to native payable rows.
+
+Reconcile each bill against the intervening invoices, returns, credits,
+corrections and payment allocations. For a batch, match the joined document
+to its member invoices and count the bank debit only once. If a bill dated
+before the first cutoff is absent but paid later, flag the gap. Do not
+silently add it back. Report the residual and withhold a verified historical
+balance until the source of the difference is established.
 
 ### Supplier cash out
 
@@ -550,7 +592,7 @@ The 22 report names below are values of the `report` argument to
 
 Use `cash_flow` for company cash movements. Adding the invoice and customer
 reports together counts invoice receipts twice. For an outstanding supplier
-balance, `aged_payable` provides a summary. Supplier cash out alone cannot
+balance, [`aged_payable`](#historical-supplier-aging) provides a native summary. Supplier cash out alone cannot
 establish a balance per bill.
 
 ### All report names

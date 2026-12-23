@@ -194,6 +194,10 @@ with the same `contactIds` and omit `period`. It reads current balances
 using today's date in Jakarta and lists future bills under `excludedFuture`.
 This mode is unavailable in npm 0.6.0.
 
+For earlier dates, `aged_payable` returns Kledo's summary. Check later
+batch allocations before quoting a closing balance. See
+[historical supplier aging](docs/tool-reference.md#historical-supplier-aging).
+
 ### Expenses and cash out
 
 | Question | Tool and filter |

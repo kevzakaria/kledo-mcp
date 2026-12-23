@@ -87,6 +87,13 @@ today in Jakarta. Future-dated bills are separate. A later payment can
 change this snapshot, so it cannot establish a historical closing balance.
 _Avoid_: Original purchase value, supplier cash out, receivable offset
 
+**Historical Supplier Aging**:
+Kledo's view of supplier balances grouped by age at a requested cutoff.
+A later batch payment can involve bills missing from an earlier view.
+Verify invoice coverage and movements independently before quoting a
+closing balance.
+_Avoid_: Backdated current balance, verified opening balance
+
 **Purchase Payment (PP)**:
 A payment applied to a Purchase Invoice.
 _Avoid_: Purchase Invoice, purchase value

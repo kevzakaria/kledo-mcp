@@ -382,6 +382,11 @@ bytes are included in the final frame budget calculation.
   The scan stops on conflicting evidence, a change of Jakarta calendar day,
   more than 100 pages or more than 500 open bills. It separates future
   invoice dates before summing current balances by contact and currency.
+- `aged_payable` routes `asOf`, pagination and optional warehouse IDs to
+  `GET /reportings/agedPayable`. Every page carries a warning about
+  historical coverage. A final page completes pagination only. The native
+  row schema, warehouse scope and treatment of later payments require
+  separate evidence. See [historical supplier aging](tool-reference.md#historical-supplier-aging).
 - `supplier_cash_out` selects valid type 16 and 241 debits by ledger date
   and exact contact ID before reading details. A type 16 item identifies a
   Purchase Invoice whose reciprocal relation must agree with the debit.

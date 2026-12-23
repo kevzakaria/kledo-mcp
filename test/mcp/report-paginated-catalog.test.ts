@@ -120,6 +120,7 @@ describe('kledo_report native paginated catalog', () => {
     ] as const
 
     let agedReceivableCursor = ''
+    let agedPayableCursor = ''
     for (const testCase of cases) {
       const result = await client.callTool({
         name: 'kledo_report',
@@ -139,7 +140,18 @@ describe('kledo_report native paginated catalog', () => {
         },
         meta: { complete: false, source: 'kledo_native_report' },
       })
+      if (testCase.input.report === 'aged_payable') {
+        expect(result.structuredContent).toMatchObject({
+          meta: { warnings: [expect.stringMatching(/historical invoice coverage.*batch payments/i)] },
+        })
+        agedPayableCursor = (
+          result.structuredContent as { pageInfo: { nextCursor: string } }
+        ).pageInfo.nextCursor
+      }
       if (testCase.input.report === 'aged_receivable') {
+        expect(result.structuredContent).toMatchObject({
+          meta: { warnings: [expect.stringContaining('Keys in each due object')] },
+        })
         agedReceivableCursor = (
           result.structuredContent as { pageInfo: { nextCursor: string } }
         ).pageInfo.nextCursor
@@ -147,6 +159,27 @@ describe('kledo_report native paginated catalog', () => {
     }
 
     expect(requestedUrls).toEqual(cases.map((testCase) => testCase.url))
+
+    const payablePage = await client.callTool({
+      name: 'kledo_report',
+      arguments: {
+        report: 'aged_payable',
+        asOf: '2026-08-31',
+        warehouseIds: ['2'],
+        pageSize: 2,
+        cursor: agedPayableCursor,
+      },
+    })
+    expect(payablePage.structuredContent).toMatchObject({
+      pageInfo: { hasMore: false, total: 3 },
+      meta: {
+        complete: true,
+        warnings: [expect.stringMatching(/historical invoice coverage.*batch payments/i)],
+      },
+    })
+    expect(requestedUrls.at(-1)).toBe(
+      '/api/v1/reportings/agedPayable?date=2026-08-31&per_page=2&page=2&warehouse_id=2',
+    )
 
     const secondPage = await client.callTool({
       name: 'kledo_report',
