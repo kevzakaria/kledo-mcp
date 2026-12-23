@@ -323,8 +323,8 @@ bytes are included in the final frame budget calculation.
   requires ID zero, a unit rate and no conflicting currency source. Use the
   [expense setting](configuration.md#expense-base-currency) for expenses and
   [invoice setting](configuration.md#invoice-report-currency) for settlement,
-  customer receipts and supplier payments. Unresolved codes stay `null`.
-  Settlement withholds totals if any code is unknown. Cash reports reject
+  customer receipts, supplier payments and current payables. Unresolved codes stay `null`.
+  Settlement and current payables withhold totals with unknown codes. Cash reports reject
   mixed IDs, inconsistent codes and converted payments.
 - Numeric JSON tokens are parsed from source text to avoid silent decimal
   rounding.
@@ -341,7 +341,7 @@ bytes are included in the final frame budget calculation.
   event is returned.
 - Native report rows remain Kledo-shaped when their schema is undocumented,
   except for explicitly validated adapters such as `sales_by_person`,
-  `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `expense_cash_out`, `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and
+  `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `expense_cash_out`, `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and
   `item_price_analysis`.
 - `sales_by_person` validates Kledo's current flat response, keeps nested user
   PII out of normalized output, and applies the signed cursor locally because
@@ -374,6 +374,19 @@ bytes are included in the final frame budget calculation.
   The child must link back to that order via `business_tran_id`. Reject
   deductions on deposits, conflicting links and ambiguous allocations.
   Never count an application of an existing deposit as a new receipt.
+- `payable_by_invoice` scans all visible type 3 purchase invoices for the
+  selected contacts in batches of three. It checks row identity, payment
+  state, pagination and each page's exact remaining subtotal. Pages with
+  open bills also require an exact billed subtotal. Settled-only pages
+  contribute no billed values and can have rounding noise in that field.
+  The scan stops on conflicting evidence, a change of Jakarta calendar day,
+  more than 100 pages or more than 500 open bills. It separates future
+  invoice dates before summing current balances by contact and currency.
+- `aged_payable` routes `asOf`, pagination and optional warehouse IDs to
+  `GET /reportings/agedPayable`. Every page carries a warning about
+  historical coverage. A final page completes pagination only. The native
+  row schema, warehouse scope and treatment of later payments require
+  separate evidence. See [historical supplier aging](tool-reference.md#historical-supplier-aging).
 - `supplier_cash_out` selects valid type 16 and 241 debits by ledger date
   and exact contact ID before reading details. A type 16 item identifies a
   Purchase Invoice whose reciprocal relation must agree with the debit.

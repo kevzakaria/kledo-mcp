@@ -39,6 +39,7 @@ import {
   type KledoGetResult,
 } from './gateway.js'
 import { salesCashIn } from './invoice-cash-in.js'
+import { payableByInvoice, payableDate } from './payable-by-invoice.js'
 import { invoiceSettlement } from './invoice-settlement.js'
 import { assertConsistentPagination } from './pagination.js'
 import {
@@ -2664,6 +2665,52 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
           }
           break
         }
+        case 'payable_by_invoice': {
+          const asOf = payableDate(now())
+          if (input.asOf !== undefined && input.asOf !== asOf)
+            invalid('payable_by_invoice only supports today in Asia/Jakarta. Omit asOf for current balances.')
+          const { data, pagesRead, rowsScanned } = await payableByInvoice(
+            input.contactIds,
+            asOf,
+            async (params) => {
+              const url = new URL('finance/purchaseInvoices', baseUrl)
+              url.search = params.toString()
+              return requestJson(url, signal)
+            },
+            invoiceBaseCurrency,
+          )
+          const fetchedAt = now()
+          if (payableDate(fetchedAt) !== asOf)
+            throw new KledoError('SCHEMA_MISMATCH', 'The reporting day changed. Retry the current balance scan.')
+          const warnings = [
+            'Current remaining balances on visible purchase invoices for the selected contacts only. Historical balances and cash paid require separate evidence.',
+          ]
+          if (data.excludedFuture.invoiceCount)
+            warnings.push('Future-dated invoices are listed separately in excludedFuture and excluded from current totals.')
+          if (!data.totalsByCurrency || !data.excludedFuture.totalsByCurrency)
+            warnings.push('Unverified currency. Affected totals are withheld.')
+          return kledoReportOutputSchema.parse({
+            report: input.report,
+            parameters: { asOf, contactIds: input.contactIds },
+            data,
+            provenance: {
+              endpoint: '/finance/purchaseInvoices',
+              basis: 'current_remaining',
+              timeZone: 'Asia/Jakarta',
+              invoiceDate: 'trans_date',
+              remaining: 'due',
+              pagesRead,
+              rowsScanned,
+            },
+            meta: {
+              fetchedAt: fetchedAt.toISOString(),
+              ...(options.tenant ? { tenant: options.tenant } : {}),
+              source: 'kledo_semantic_adapter',
+              complete: true,
+              warnings,
+            },
+          })
+        }
         case 'invoice_settlement': {
           const { period, side, dateBasis } = input
           const { data, pagesRead } = await invoiceSettlement(
@@ -3098,6 +3145,13 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
           if (input.report === 'aged_receivable') {
             const salesPersonId = oneId(input.salesPersonIds, 'salesPersonIds')
             if (salesPersonId) wireParameters.set('sales_id', salesPersonId)
+            reportWarnings = [
+              'Keys in each due object: -1 is the total outstanding, -2 is not yet due, and 0 to 4 are overdue by less than one month, 1-2, 2-3, 3-4 and more than 4 months. Do not add -1 to the other keys.',
+            ]
+          } else {
+            reportWarnings = [
+              'Native supplier aging summary. Historical invoice coverage is unverified. Check later batch payments and adjustments before treating this as a closing balance. Do not assume receivable bucket meanings.',
+            ]
           }
           parameters.asOf = input.asOf
           parameters.pageSize = requestedPageSize
@@ -3884,12 +3938,7 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
             ...(options.tenant ? { tenant: options.tenant } : {}),
             source: 'kledo_native_report',
             complete: !hasMore,
-            warnings:
-              input.report === 'aged_receivable'
-                ? [
-                    'Keys in each due object: -1 is the total outstanding, -2 is not yet due, and 0 to 4 are overdue by less than one month, 1-2, 2-3, 3-4 and more than 4 months. Do not add -1 to the other keys.',
-                  ]
-                : [],
+            warnings: [...reportWarnings],
           },
         }
       }
