@@ -184,6 +184,7 @@ Pelunasan**. The default **Tanggal Tagihan** answers a different question.
 | `settledOn` | Explicit `paid_date` on a paid sales invoice with zero due |
 | `invoiceTotal` | Full `amount_after_tax` as a decimal string with nullable currency |
 | `currencySource` | Document, verified configured base, or unknown |
+| `hasLinkedReturn` | True when `return_ref_number` names a sales return |
 
 An invoice for 100 paid in instalments of 40 in October and 60 in November
 contributes 100 to November's settlement report when Kledo records a November
@@ -198,8 +199,12 @@ and null with a warning if any currency is unknown. See
 [base currency configuration](configuration.md#invoice-report-currency).
 The server reads up to 10 pages of 15 invoices automatically. Narrow the
 period if the limit is exceeded. Missing settlement evidence, inconsistent
-pages, duplicate IDs or numbers, flagged reversals, linked returns, write-offs,
-and currency conversions fail the report. Purchases are unsupported.
+pages, duplicate IDs or numbers, flagged reversals, write-offs and currency
+conversions fail the report. Purchases are unsupported.
+
+An invoice with a linked sales return has `hasLinkedReturn: true`. Its
+`invoiceTotal` stays the full billed value, as on Kledo's own report, and a
+warning says the return is not subtracted.
 
 ### Invoice cash in
 

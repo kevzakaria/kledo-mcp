@@ -24,7 +24,8 @@ const invoiceSchema = z.object({
   voided: z.literal(false).optional(),
   reversed: z.literal(false).optional(),
   deleted_at: z.null().optional(),
-  return_ref_number: z.null().optional(),
+  // Kledo's settlement report keeps the full billed value of these invoices.
+  return_ref_number: z.string().nullish(),
   write_off: zero.nullish(),
   currency_id: exactIdSchema.nullish(),
   currency_source_id: exactIdSchema.nullish(),
@@ -83,6 +84,7 @@ function normalizeInvoice(row: z.infer<typeof invoiceSchema>, base?: string) {
       : row.currency_code || row.currency
         ? 'document'
         : 'configured_base',
+    hasLinkedReturn: Boolean(row.return_ref_number?.trim()),
     paidInPeriod: null,
     outstandingAsOf: null,
   }
@@ -112,7 +114,6 @@ export async function invoiceSettlement(
     const parsed = envelope.safeParse(await read(params))
     if (!parsed.success) {
       const fields = parsed.error.issues.map(({ path }) => path.at(-1))
-      if (fields.includes('return_ref_number')) mismatch('an invoice has a linked return')
       if (fields.includes('paid_date')) mismatch('a paid invoice has no explicit settlement date')
       throw parsed.error
     }

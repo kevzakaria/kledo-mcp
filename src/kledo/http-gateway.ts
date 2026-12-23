@@ -2667,6 +2667,12 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
           if (data.totalsByCurrency === null) {
             warnings.push('Unverified currency. All currency totals have been withheld.')
           }
+          const returned = data.invoices.filter(({ hasLinkedReturn }) => hasLinkedReturn).length
+          if (returned > 0) {
+            warnings.push(
+              `${returned} settled invoice(s) have a linked sales return. As in Kledo's settlement report, totals include their full billed value and do not subtract the return.`,
+            )
+          }
           return kledoReportOutputSchema.parse({
             report: input.report,
             parameters: { period, side, dateBasis },

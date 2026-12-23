@@ -233,7 +233,7 @@ describe('sales invoice settlement over stdio', () => {
     { reversed: true },
     { valid: false },
     { voided: true },
-    { return_ref_number: 'RET/1' },
+    { return_ref_number: 7 },
     { write_off: 1 },
     { currency_rate: 2 },
     { currency_code: 'EUR' },
@@ -261,6 +261,17 @@ describe('sales invoice settlement over stdio', () => {
           { firstPaymentDate: null, currencySource: 'document' },
         ],
       },
+    })
+  })
+  it('includes an invoice with a linked return at full value and says so', async () => {
+    pages = [page([{ ...invoice, return_ref_number: 'RET/1' }, last], '10000000.03')]
+    expect((await report()).structuredContent).toMatchObject({
+      data: {
+        invoiceCount: 2,
+        invoices: [{ hasLinkedReturn: true }, { hasLinkedReturn: false }],
+        totalsByCurrency: [{ amount: '10000000.03', currency: 'IDR' }],
+      },
+      meta: { complete: true, warnings: [expect.any(String), expect.stringMatching(/^1 settled.*do not subtract/)] },
     })
   })
   it('withholds all totals when one currency is unresolved', async () => {

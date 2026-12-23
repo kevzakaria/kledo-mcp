@@ -1098,6 +1098,7 @@ const invoiceSettlementOutputSchema = z.object({
       settledOn: isoDateSchema,
       invoiceTotal: normalizedMoneyOutputSchema,
       currencySource: z.enum(['document', 'configured_base', 'unknown']),
+      hasLinkedReturn: z.boolean().describe('invoiceTotal is the full billed value, before the linked return.'),
       paidInPeriod: z.null(),
       outstandingAsOf: z.null(),
     }).strict()).max(150),
