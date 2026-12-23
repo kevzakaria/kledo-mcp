@@ -71,10 +71,40 @@ describe('explicit settlement date on a sales invoice', () => {
     expect(result.meta.warnings).toEqual([])
   })
 
+  it('warns about applied credit without treating it as a direct receipt', async () => {
+    const credit = { ...payment, id: 13, trans_type_id: 81, trans_date: '2026-10-27' }
+    const result = await get({
+      payment_date: credit.trans_date,
+      memo_payment_transactions: [credit],
+    })
+    expect(result.record.settledOn).toBe('2026-11-05')
+    expect(result.paymentEvents?.map((row) => row.transactionDate)).toEqual(['2026-11-03'])
+    expect(result.meta.warnings).toEqual([expect.stringMatching(/credit memo.*non-cash/)])
+  })
+
+  it('distinguishes applied credit from issuance and credit on another invoice', async () => {
+    const application = { ...payment, id: 13, trans_type_id: '81' }
+    const issued = { ...payment, id: 14, trans_type_id: 61, trans_date: '2026-11-09' }
+    const other = { ...application, business_tran_id: 2 }
+    const result = await get({ relations: [payment, issued, other] })
+    expect(result.record.settledOn).toBe('2026-11-05')
+    expect(result.meta.warnings).toEqual([])
+    const applied = await get({ relations: [payment, application] })
+    expect(applied.meta.warnings).toEqual([expect.stringMatching(/credit memo/)])
+  })
+
   it.each([
     ['no paid_date', { paid_date: null }],
     ['another status', { status_id: 2 }],
     ['a voided invoice', { voided: true }],
+    ['a negative balance', { due: '-0.01' }],
+    ['a non-positive invoice', { amount_after_tax: 0 }],
+    ['a contradictory first payment', { payment_date: '2026-11-06' }],
+    ['a different transaction type', { trans_type_id: 6 }],
+    ['an invalid flag', { valid: 0 }],
+    ['a numeric void flag', { voided: 1 }],
+    ['a write-off', { write_off: 1 }],
+    ['a write-off transaction', { write_off_transactions: [{ id: 15 }] }],
     ['an invalid date', { paid_date: 'yesterday' }],
   ])('leaves settlement unconfirmed with %s', async (_label, changes) => {
     const result = await get(changes)

@@ -1,7 +1,12 @@
 import { z } from 'zod'
 
 import { addDecimals, compareDecimals, decimalString } from '../domain/decimal.js'
-import { decimalSchema, documentCurrency, exactIdSchema } from './entities.js'
+import {
+  decimalSchema,
+  documentCurrency,
+  exactIdSchema,
+  salesSettlementEvidenceSchema,
+} from './entities.js'
 import { KledoError } from './errors.js'
 import { assertConsistentPagination } from './pagination.js'
 
@@ -10,23 +15,13 @@ const maxPages = 10
 const amount = decimalSchema.transform(decimalString)
 const zero = amount.refine((value) => compareDecimals(value, '0') === 0)
 const id = exactIdSchema.transform(String).pipe(z.string().regex(/^[1-9]\d{0,19}$/))
-const invoiceSchema = z.object({
+const invoiceSchema = salesSettlementEvidenceSchema.safeExtend({
   id,
   ref_number: z.string().trim().min(1).max(200),
   trans_type_id: id.pipe(z.literal('5')),
-  status_id: id.pipe(z.literal('3')),
   trans_date: z.string().date(),
-  payment_date: z.string().date().nullish(),
-  paid_date: z.string().date(),
-  amount_after_tax: amount,
-  due: zero,
-  valid: z.literal(true).optional(),
-  voided: z.literal(false).optional(),
-  reversed: z.literal(false).optional(),
-  deleted_at: z.null().optional(),
   // Kledo's settlement report keeps the full billed value of these invoices.
   return_ref_number: z.string().nullish(),
-  write_off: zero.nullish(),
   currency_id: exactIdSchema.nullish(),
   currency_source_id: exactIdSchema.nullish(),
   currency_rate: amount.nullish(),
@@ -57,8 +52,6 @@ function mismatch(reason: string): never {
 }
 
 function normalizeInvoice(row: z.infer<typeof invoiceSchema>, base?: string) {
-  if (row.payment_date && row.payment_date > row.paid_date) mismatch('inconsistent payment dates')
-  if (compareDecimals(row.amount_after_tax, '0') <= 0) mismatch('non-positive invoice')
   if (
     (row.currency_rate != null && compareDecimals(row.currency_rate, '1') !== 0) ||
     (row.currency_source_id != null && String(row.currency_source_id) !== '0') ||

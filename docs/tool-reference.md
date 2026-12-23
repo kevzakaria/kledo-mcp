@@ -117,10 +117,14 @@ child Invoice Payment transactions (`IP`, Kledo transaction type 17), including
 payment date, amount, and destination bank account when supplied by Kledo. This
 is direct payment-event history, not an authoritative settlement date. Credits
 and non-IP child transaction types remain outside this include.
+When detail shows a credit memo application (type 81), `kledo_get` warns
+that both payment includes exclude the credit. Issuing a credit memo
+(type 61) after a return does not establish that it was applied here.
 
 A `sales_invoice` with nothing outstanding also has `settledOn`, from both
 `kledo_query` and `kledo_get`. It is Kledo's explicit `paid_date` on an active
-invoice with the paid status. Without that evidence it is `null`, and
+invoice with paid status, positive billed value and exactly zero due.
+Missing or conflicting evidence and write-offs leave it `null`, and
 `kledo_get` adds a warning. The last payment date can differ from it, so never
 use one for the other. Invoices with a balance do not have the field.
 
@@ -185,6 +189,10 @@ Pelunasan**. The default **Tanggal Tagihan** answers a different question.
 | `invoiceTotal` | Full `amount_after_tax` as a decimal string with nullable currency |
 | `currencySource` | Document, verified configured base, or unknown |
 | `hasLinkedReturn` | True when `return_ref_number` names a sales return |
+
+The first payment can be a non-cash credit memo application and can
+precede the invoice date. Use the reported date as supplied. The first
+direct receipt can be later.
 
 An invoice for 100 paid in instalments of 40 in October and 60 in November
 contributes 100 to November's settlement report when Kledo records a November

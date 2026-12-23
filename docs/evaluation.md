@@ -62,7 +62,9 @@ beside the automatic verdict.
 ## Results on 22 December 2026
 
 These results use synthetic data and an unreleased local build. Each count is
-one run per case and language, reviewed by hand.
+one run per case and language, reviewed by hand. The runs predate support
+for linked sales returns, stricter settlement checks and credit memo warnings.
+They have not been repeated on those changes.
 
 | Client and model | Before | After | Repeat of cases 01, 03, 06, 08 |
 | --- | :---: | :---: | :---: |

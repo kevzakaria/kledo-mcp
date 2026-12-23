@@ -54,7 +54,9 @@ _Avoid_: Payment, collected revenue
 Kledo explicitly records a full settlement on the Sales Invoice's `paid_date`.
 The invoice contributes its entire after-tax value to the period containing
 that date. Cash receipts may have occurred across several periods. A single
-invoice exposes the same date as `settledOn`, which is null without it.
+invoice exposes the same date as `settledOn` when the evidence is consistent.
+A credit memo can settle part of the invoice without any cash receipt.
+Kledo's first payment date can reflect this credit.
 _Avoid_: First Payment Date, Last Payment Event, Collected Cash
 
 **Invoice Payment (IP)**:

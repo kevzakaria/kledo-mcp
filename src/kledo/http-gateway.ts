@@ -2562,6 +2562,23 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
       }
 
       const normalizedInvoice = normalizeEntityItem(input.entity, invoice)
+      const warnings: string[] = []
+      if (normalizedInvoice.settledOn === null) {
+        warnings.push(
+          'Kledo settlement evidence is missing or inconsistent. A zero balance or the last payment date does not establish when it was settled, so report the settlement date as unconfirmed.',
+        )
+      }
+      // A credit memo issued after a return (61) is distinct from a credit applied here (81).
+      if (
+        (Array.isArray(invoice.memo_payment_transactions) && invoice.memo_payment_transactions.length > 0) ||
+        invoice.relations.some(
+          (row) => String(row.trans_type_id) === '81' && String(row.business_tran_id) === recordId,
+        )
+      ) {
+        warnings.push(
+          'This invoice has a credit memo application. It is non-cash and excluded from payment_events and invoice_payments. The first direct receipt may differ from the first payment shown by Kledo.',
+        )
+      }
       const output: KledoGetResult = {
         entity: input.entity,
         record: projectFields(input.entity, input.fields, normalizedInvoice),
@@ -2590,12 +2607,7 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
         meta: {
           fetchedAt: now().toISOString(),
           ...(options.tenant ? { tenant: options.tenant } : {}),
-          warnings:
-            normalizedInvoice.settledOn === null
-              ? [
-                  'Kledo gave no explicit settlement date for this paid invoice. A zero balance or the last payment date does not establish when it was settled, so report the settlement date as unconfirmed.',
-                ]
-              : [],
+          warnings,
         },
       }
       if (printDocumentResource) {
@@ -2663,7 +2675,9 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
             },
             invoiceBaseCurrency,
           )
-          const warnings = ['Invoice totals measure billed value. Cash received and historical balances require separate evidence.']
+          const warnings = [
+            'Invoice totals measure billed value. firstPaymentDate can reflect a non-cash credit memo. Cash received and historical balances require separate evidence.',
+          ]
           if (data.totalsByCurrency === null) {
             warnings.push('Unverified currency. All currency totals have been withheld.')
           }

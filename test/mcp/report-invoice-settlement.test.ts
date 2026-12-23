@@ -235,6 +235,7 @@ describe('sales invoice settlement over stdio', () => {
     { voided: true },
     { return_ref_number: 7 },
     { write_off: 1 },
+    { write_off_transactions: [{ id: 15 }] },
     { currency_rate: 2 },
     { currency_code: 'EUR' },
     { currency_source_id: 1 },
@@ -261,6 +262,17 @@ describe('sales invoice settlement over stdio', () => {
           { firstPaymentDate: null, currencySource: 'document' },
         ],
       },
+    })
+  })
+  it('preserves a first payment before issue and warns about non-cash credit', async () => {
+    pages = [page([{ ...invoice, payment_date: '2026-10-27' }], '10000000')]
+    expect((await report()).structuredContent).toMatchObject({
+      data: {
+        invoices: [
+          { firstPaymentDate: '2026-10-27', settledOn: '2026-11-03', paidInPeriod: null },
+        ],
+      },
+      meta: { warnings: [expect.stringMatching(/firstPaymentDate.*non-cash credit memo/)] },
     })
   })
   it('includes an invoice with a linked return at full value and says so', async () => {

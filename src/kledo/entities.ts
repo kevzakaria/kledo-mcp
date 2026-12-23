@@ -497,19 +497,30 @@ export type NormalizeEntityOptions = {
   currentUserNames?: ReadonlyMap<string, string>
 }
 
-/**
- * Kledo's own settlement date for a paid Sales Invoice. A zero balance or the
- * last payment date is not evidence of it, so anything else is null.
- */
+// Share the evidence rules across query, detail and report. Some detail
+// responses omit the transaction type. The settlement list requires it.
+const settlementAmount = decimalSchema.transform(decimalString)
+const zeroBalance = settlementAmount.refine((value) => compareDecimals(value, '0') === 0)
+export const salesSettlementEvidenceSchema = z
+  .object({
+    trans_type_id: exactIdSchema.transform(String).pipe(z.literal('5')).optional(),
+    status_id: exactIdSchema.transform(String).pipe(z.literal('3')),
+    amount_after_tax: settlementAmount.refine((value) => compareDecimals(value, '0') > 0),
+    due: zeroBalance,
+    paid_date: z.string().date(),
+    payment_date: z.string().date().nullish(),
+    valid: z.literal(true).optional(),
+    voided: z.literal(false).optional(),
+    reversed: z.literal(false).optional(),
+    deleted_at: z.null().optional(),
+    write_off: zeroBalance.nullish(),
+    write_off_transactions: z.array(z.unknown()).max(0).nullish(),
+  })
+  .refine((row) => !row.payment_date || row.payment_date <= row.paid_date)
+
 function explicitSettlementDate(document: z.infer<typeof rawDocumentSchema>): string | null {
-  const paidDate = z.string().date().safeParse(document.paid_date)
-  const inactive =
-    document.valid === false ||
-    document.voided === true ||
-    document.reversed === true ||
-    document.deleted_at != null
-  const settled = document.status_id != null && String(document.status_id) === '3'
-  return paidDate.success && settled && !inactive ? paidDate.data : null
+  const evidence = salesSettlementEvidenceSchema.safeParse(document)
+  return evidence.success ? evidence.data.paid_date : null
 }
 
 function normalizeDocument(
