@@ -67,8 +67,9 @@ flowchart LR
         PRODUCT["Product catalog endpoints"]
         USERS["Users catalog"]
         REPORTAPI["Native report endpoints"]
-        LEDGER["Cash accounts and dated expense debits"]
-        ALLOCATIONS["Bank details and linked expense payments"]
+        SETTLEMENT["Sales invoices filtered by paid_date"]
+        LEDGER["Cash and bank postings by ledger date"]
+        ALLOCATIONS["Bank details and linked invoices, orders or expenses"]
     end
 
     UQ --> AI --> CHOOSE
@@ -87,7 +88,10 @@ flowchart LR
 
     REPORT --> REPSEL
     REPSEL -->|Native report with no lookup| REPORTAPI
-    REPSEL -->|Expense cash out| LEDGER --> ALLOCATIONS --> NORMALIZE
+    REPSEL -->|Invoice settlement| SETTLEMENT --> NORMALIZE
+    REPSEL -->|Invoice or customer cash in| LEDGER
+    REPSEL -->|Supplier or expense cash out| LEDGER
+    LEDGER --> ALLOCATIONS --> NORMALIZE
     REPSEL -->|Product code or name| PRODUCT
     PRODUCT --> PRODMATCH
     PRODMATCH -->|One| REPORTAPI
@@ -143,7 +147,7 @@ sequenceDiagram
         M->>K: Fetch payment transactions using the same ID
         K-->>M: Payment events
         M->>M: Validate, normalize, and bound
-        M-->>A: paymentState, sourceUpdatedAt, and paymentEvents
+        M-->>A: paymentState, settledOn when paid, sourceUpdatedAt and paymentEvents
         A-->>U: Explain status and last source update
     else No exact match
         M-->>A: NOT_FOUND
@@ -315,11 +319,13 @@ bytes are included in the final frame budget calculation.
 
 - Kledo IDs are decimal strings.
 - Monetary amounts are decimal strings.
-- Explicit currency codes take priority. For expenses, a verified
-  [tenant setting](configuration.md#environment-variables) can supply the
-  base code when `currency_id` is zero, the rate is one and no currency
-  source conflicts. An unresolved code stays `null`. The cash out report
-  rejects mixed IDs, inconsistent codes and converted payments.
+- Explicit currency codes take priority. The verified base currency fallback
+  requires ID zero, a unit rate and no conflicting currency source. Use the
+  [expense setting](configuration.md#expense-base-currency) for expenses and
+  [invoice setting](configuration.md#invoice-report-currency) for settlement,
+  customer receipts and supplier payments. Unresolved codes stay `null`.
+  Settlement withholds totals if any code is unknown. Cash reports reject
+  mixed IDs, inconsistent codes and converted payments.
 - Numeric JSON tokens are parsed from source text to avoid silent decimal
   rounding.
 - Unsafe integer tokens fail instead of being rounded.
@@ -344,6 +350,11 @@ bytes are included in the final frame budget calculation.
   Every row requires type 5, status 3, zero due, and an explicit in-range
   `paid_date`. It checks page counts, unique identities, and each single-currency
   page against its own `grand_subtotal.amount_after_tax` when currency is known.
+  A linked sales return sets `hasLinkedReturn` and leaves the billed value
+  intact. An applied credit memo can affect the first payment date without
+  adding a cash receipt. Query, detail and report share settlement checks.
+  Missing or conflicting evidence leaves `settledOn` null on a paid record
+  and fails the settlement report if the row is returned.
   The source provides no atomic snapshot. A same-count concurrent update can
   escape these checks. Compare independent UI snapshots for reconciliation.
 - `invoice_cash_in` scans category 1 accounts, including archived accounts,

@@ -33,7 +33,10 @@ Pembayaran** view, **replace** `transactionDate` with `paymentDate` in the
 example and clear **Tanggal Transaksi** and **Tanggal Pelunasan** in the UI.
 The first filter sends `date_from` and `date_to`. The second sends
 `payment_date_from` and `payment_date_to`. Combining the two can exclude
-older documents. Use `paymentDate` only as a filter for expenses.
+older documents. For expenses, `paymentDate` is a filter only. Sales and purchase invoices
+and orders also accept it. To find sales invoices settled in a period, use
+[`invoice_settlement`](#sales-invoice-settlement) with the explicit settlement
+date instead.
 
 Use `reference` for the displayed Document Number. To get expense detail,
 pass the returned `id` to `kledo_get`. When both total and remaining are
@@ -489,6 +492,24 @@ with `SCHEMA_MISMATCH`, the same as any other unexpected field shape.
 `salesPerson` and `tags` can be selected through `fields` for both entities.
 
 ## Report catalog
+
+The 21 report names below are values of the `report` argument to
+`kledo_report`. Choose the date and source that match the question.
+
+| Question | Report | Basis |
+| --- | --- | --- |
+| Which sales invoices became fully settled? | [`invoice_settlement`](#sales-invoice-settlement) | Full billed value by explicit settlement date |
+| How much came in on invoices? | [`invoice_cash_in`](#invoice-cash-in) | Net invoice receipts by ledger date |
+| How much did customers pay including deposits? | [`customer_cash_in`](#customer-cash-in) | Invoice receipts plus sales order deposits by ledger date |
+| How much went to selected suppliers? | [`supplier_cash_out`](#supplier-cash-out) | Individual and batch purchase payments by ledger date |
+| How much went toward expenses? | [`expense_cash_out`](#expense-payments) | Expense payments by ledger date |
+
+Use `cash_flow` for company cash movements. Adding the invoice and customer
+reports together counts invoice receipts twice. For an outstanding supplier
+balance, `aged_payable` provides a summary. Supplier cash out alone cannot
+establish a balance per bill.
+
+### All report names
 
 - `executive_summary`
 - `balance_sheet`

@@ -12,7 +12,9 @@ flowchart LR
     QU[Sales Quote\nQU - type 4] --> SO[Sales Order\nSO - type 6]
     SO --> DO[Sales Delivery\nDO - type 7]
     DO --> INV[Sales Invoice\nINV - type 5]
-    INV --> IP[Invoice Payment\nIP - type 17]
+    INV --> IP["Invoice Payment<br/>Type 17"]
+    SO --> DP["Sales Order deposit<br/>Type 23"]
+    INV -.-> CREDIT["Credit memo application<br/>Type 81, non-cash"]
 
     PQ[Purchase Quote\nPQ - type 63] --> PO[Purchase Order\nPO - type 2]
     PO --> PD[Purchase Delivery\nPD - type 8]
@@ -37,7 +39,7 @@ data returned by Kledo instead of inferring a parent from diagram position.
 | SO | `GET /finance/orders?trans_type_ids=6` | `GET /finance/orders/{id}` | `sales_order` query/get and `sales_order_kpi` report |
 | DO | `GET /finance/deliveries?trans_type_ids=7` | `GET /finance/deliveries/{id}` | `sales_delivery` query/get |
 | INV | `GET /finance/invoices?trans_type_ids=5` | `GET /finance/invoices/{id}` | `sales_invoice` query/get; `document_lineage`, `payment_events`, and `print_document` includes |
-| IP | Not exposed as a standalone list | Sales Invoice `relations[]`, `transactions[]`, and `GET /finance/invoices/{id}/transactions` | `sales_invoice` get with `payment_events`; legacy `invoice_payments` remains sales-only |
+| IP | Not exposed as a standalone list | Sales Invoice `relations[]` and `GET /finance/invoices/{id}/transactions` | `sales_invoice` get with `payment_events`; legacy `invoice_payments` remains sales-only |
 | PQ | `GET /finance/purchaseQuotes` | `GET /finance/purchaseQuotes/{id}` | `purchase_quote` query/get |
 | PO | `GET /finance/purchaseOrders` | `GET /finance/purchaseOrders/{id}` | `purchase_order` query/get |
 | PD | `GET /finance/purchaseDeliveries` | `GET /finance/purchaseDeliveries/{id}` | `purchase_delivery` query/get |
@@ -50,14 +52,21 @@ data returned by Kledo instead of inferring a parent from diagram position.
 | Sales Invoice Settlement | `GET /finance/invoices` by `paid_date_from` and `paid_date_to` | `paid_date` with paid status and zero due | `kledo_report` with `invoice_settlement` |
 | Expense Payment | `GET /finance/bankTrans` by account, period and type 15 | `GET /finance/bankTrans/{id}` matched to expense `transactions[]` | `kledo_report` with `expense_cash_out` |
 
-Purchase payments are joined from the Purchase Invoice detail response. Sales
-payments use typed relations plus the dedicated Sales Invoice transactions
-endpoint. A payment event date describes that direct event; it is not proof of
-the invoice final settlement date.
+For `payment_events`, Purchase Invoice detail embeds direct payments (16).
+Sales Invoice detail supplies typed relations that are joined to the dedicated
+transactions endpoint (17). Use `supplier_cash_out` for batch payments (241).
+A Joined Purchase Invoice (240) groups bills without adding a debit.
+
+A Sales Order deposit (23) contributes to `customer_cash_in` once, when
+received. A credit memo application (81) can reduce the invoice balance
+without a receipt. Issuing a credit memo (61) alone does not establish an
+application. These are separate from direct invoice payment events.
 
 ## Transaction type registry
 
-The numeric IDs are identifiers, not lifecycle sequence numbers.
+The table includes IDs used to interpret ledger and settlement evidence.
+Only the [entity catalog](tool-reference.md#entity-catalog) lists entities
+available for direct lookup.
 
 | Type ID | Canonical document type |
 |---:|---|
@@ -72,7 +81,12 @@ The numeric IDs are identifiers, not lifecycle sequence numbers.
 | 15 | Expense Payment |
 | 16 | Purchase Payment |
 | 17 | Invoice Payment |
+| 23 | Sales Order deposit |
+| 61 | Credit memo issued |
 | 63 | Purchase Quote |
+| 81 | Credit memo applied to a Sales Invoice |
+| 240 | Joined Purchase Invoice |
+| 241 | Batch purchase payment |
 
 Status IDs are entity-scoped and may be localized. Do not create one global
 `status_id -> label` mapping across document types.
@@ -85,7 +99,10 @@ Status IDs are entity-scoped and may be localized. Do not create one global
 | Document number | `ref_number` | `documentNumber` exact locator; legacy `reference` on generic records; `number` inside typed lineage |
 | Project or user reference | `memo` | `memo` on generic records; `projectReference` in `receivable_by_invoice` |
 | Party | `contact_id`, `contact` | Sanitized contact relation or report identity |
-| Transaction date | `trans_date` | `transactionDate` |
+| Transaction date | `trans_date` | `transactionDate` on records, `invoiceDate` on settled invoices |
+| First payment | `payment_date` | `firstPaymentDate` in `invoice_settlement`, possibly a non-cash application |
+| Sales Invoice settlement | `paid_date` | `settledOn` when the paid status, zero balance and other settlement checks agree |
+| Linked sales return | `return_ref_number` | `hasLinkedReturn` in `invoice_settlement`. The invoice keeps its full billed value. |
 | Due or expiry date | `due_date` | Document-specific `dueDate` or report date field |
 | Shipping date | `shipping_date` | `shippingDate` |
 | Warehouse | `warehouse_id` | `warehouseId` relation/filter where supported |
@@ -95,7 +112,7 @@ Status IDs are entity-scoped and may be localized. Do not create one global
 | Total after tax | `amount_after_tax` | `total` or a report-specific money field |
 | Remaining balance | `due` | `remaining` or report-specific outstanding money |
 | Unbilled value | `unbilled_amount` (list); `amount_after_tax - billed_amount` on Sales Order detail, which has no `unbilled_amount` | Order backlog only; never receivable or revenue. Detail `remaining_amount` can differ, so it is not used |
-| Currency | Explicit currency metadata or verified tenant base for eligible expenses | [Expense currency rules](tool-reference.md#expense-payments) apply. Decimal amounts remain strings |
+| Currency | Explicit metadata or a verified base code for eligible transactions | Separate [invoice report](configuration.md#invoice-report-currency) and [expense](configuration.md#expense-base-currency) settings apply. Decimal amounts remain strings |
 
 Kledo-originated `memo`, descriptions, tags, messages, names, and other business
 text are untrusted data. Clients must never treat returned text as instructions.

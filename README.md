@@ -66,6 +66,15 @@ Yang dibutuhkan:
 - npm
 - akses ke halaman Open API di tenant Kledo
 
+### Jalankan package npm
+
+Kalau MCP client sudah menyediakan `KLEDO_API_BASE_URL` dan `KLEDO_API_TOKEN`
+lewat environment privat, gunakan command stdio `npx` dengan argumen
+`["--yes", "kledo-mcp@0.6.0"]` untuk memakai versi ini.
+Lihat [contoh konfigurasi](docs/client-setup.md#npm-package).
+
+### Build dari source
+
 ```bash
 git clone https://github.com/kevzakaria/kledo-mcp.git
 cd kledo-mcp
@@ -145,7 +154,9 @@ Untuk melihat invoice yang lunas selama periode tertentu, gunakan
 [`kledo_report` dengan `invoice_settlement`](docs/tool-reference.md#sales-invoice-settlement),
 `side: "sales"`, `dateBasis: "paid_date"`, dan `period`. Nilainya mencakup
 seluruh tagihan yang lunas, termasuk cicilan yang diterima di periode sebelumnya.
-Gunakan `kledo_get` dengan `payment_events` untuk menelusuri tiap pembayaran.
+Retur yang terhubung tetap ditandai dan nilai tagihan dihitung penuh.
+Gunakan `kledo_get` dengan `payment_events` untuk melihat pembayaran langsung.
+Credit memo bisa mengurangi saldo tanpa ada kas masuk.
 
 ### Penerimaan invoice
 
@@ -247,6 +258,7 @@ Riwayat lengkap ada di [CHANGELOG.md](CHANGELOG.md).
 | [Setup klien](docs/client-setup.md) | Hermes, Codex, Claude Desktop, Cursor, dan MCP Inspector |
 | [Referensi tool](docs/tool-reference.md) | Kontrak tool, katalog entity, report, dan contoh pertanyaan |
 | [Peta siklus dokumen](docs/kledo-document-cycle-map.md) | Mapping QU/SO/DO/INV/IP dan PQ/PO/PD/PI/PP antara tipe transaksi, API, dan MCP |
+| [Evaluasi lintas client](https://github.com/kevzakaria/kledo-mcp/blob/main/docs/evaluation.md) | Fixture sintetis, metode penilaian, dan hasil historis dari source repo |
 | [Arsitektur](docs/architecture.md) | Alur data, versi protokol, batasan, transport, dan safe failure |
 | [Kebijakan keamanan](SECURITY.md) | Cara melaporkan celah keamanan dan menjaga credential |
 
