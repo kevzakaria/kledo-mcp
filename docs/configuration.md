@@ -70,6 +70,19 @@ for the generated bearer token.
 | `KLEDO_STATE_DIR` | No | Absolute private SQLite directory; valid only when `KLEDO_IDENTITY_CACHE=sqlite` |
 | `KLEDO_DEBUG` | No | Set to `1` for sanitized stderr diagnostic event names; defaults to `0` |
 | `KLEDO_EXPENSE_BASE_CURRENCY` | No | Verified ISO currency code for base-currency expenses in this tenant only |
+| `KLEDO_INVOICE_BASE_CURRENCY` | No | Verified ISO base currency for sales invoice settlement, invoice receipts, sales order deposits and supplier payments |
+
+### Invoice report currency
+
+`KLEDO_INVOICE_BASE_CURRENCY` applies to `invoice_settlement`, `invoice_cash_in`, `customer_cash_in` and `supplier_cash_out`.
+Verify the tenant's base currency and the currency displayed in the invoice
+settlement report and cash ledger before setting it. Recheck it when changing tenants.
+A base marker (ID zero), unit exchange rate and no other currency indicators
+are required for this fallback. The server validates the ISO code at startup.
+With an unknown code, settlement withholds its currency totals. Cash reports can
+report an unlabelled amount when every event shares the same currency ID and
+unit rate. Conflicting evidence fails the cash report. The expense setting
+has no effect on invoices.
 
 ### Expense base currency
 

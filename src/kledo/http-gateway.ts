@@ -2,7 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 
 import { z } from 'zod'
 
-import { expenseBaseCurrencyCode } from '../config.js'
+import { baseCurrencyCode } from '../config.js'
 import { addDecimals, compareDecimals, decimalString } from '../domain/decimal.js'
 import {
   documentLifecycleRank,
@@ -31,12 +31,16 @@ import {
   transactionIncludeEntities,
 } from './entities.js'
 import { errorForHttpStatus, KledoError } from './errors.js'
+import { supplierCashOut } from './supplier-cash-out.js'
 import { expenseCashOut } from './expense-cash-out.js'
 import {
   KLEDO_DOCUMENT_RESOURCE,
   type KledoGateway,
   type KledoGetResult,
 } from './gateway.js'
+import { salesCashIn } from './invoice-cash-in.js'
+import { invoiceSettlement } from './invoice-settlement.js'
+import { assertConsistentPagination } from './pagination.js'
 import {
   applyQueryOptions,
   projectFields,
@@ -629,6 +633,7 @@ function parseJsonWithExactNumbers(text: string): unknown {
 
 export interface CreateKledoHttpGatewayOptions {
   expenseBaseCurrency?: string
+  invoiceBaseCurrency?: string
   baseUrl: URL
   token: string
   tenant?: string
@@ -1264,31 +1269,6 @@ function invalid(message: string): never {
   throw new KledoError('INVALID_ARGUMENT', message)
 }
 
-interface PaginatedEnvelopeData {
-  current_page: number
-  last_page: number
-  per_page: number
-  total: number
-  data: readonly unknown[]
-}
-
-function assertConsistentPagination(page: PaginatedEnvelopeData): void {
-  const expectedLastPage = Math.max(1, Math.ceil(page.total / page.per_page))
-  const pageOffset = (page.current_page - 1) * page.per_page
-  const coveredRecords = pageOffset + page.data.length
-  const inconsistent =
-    page.last_page !== expectedLastPage ||
-    page.current_page > page.last_page ||
-    page.data.length > page.per_page ||
-    coveredRecords > page.total ||
-    (page.current_page < page.last_page && page.data.length !== page.per_page) ||
-    (page.current_page === page.last_page && coveredRecords !== page.total)
-
-  if (inconsistent) {
-    throw new KledoError('SCHEMA_MISMATCH', 'Kledo returned inconsistent pagination data')
-  }
-}
-
 function oneId(values: string[] | undefined, field: string): string | undefined {
   if (!values?.length) return undefined
   if (values.length > 1) invalid(`${field} accepts at most one ID for this report`)
@@ -1296,7 +1276,8 @@ function oneId(values: string[] | undefined, field: string): string | undefined 
 }
 
 export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): KledoHttpGateway {
-  const expenseBaseCurrency = expenseBaseCurrencyCode(options.expenseBaseCurrency)
+  const expenseBaseCurrency = baseCurrencyCode(options.expenseBaseCurrency, 'KLEDO_EXPENSE_BASE_CURRENCY')
+  const invoiceBaseCurrency = baseCurrencyCode(options.invoiceBaseCurrency, 'KLEDO_INVOICE_BASE_CURRENCY')
   const baseUrl = normalizedBaseUrl(options.baseUrl)
   const token = options.token.replace(/^Bearer\s+/i, '').trim()
   assertBaseUrl(baseUrl, options.allowInsecureLoopback === true)
@@ -2580,9 +2561,10 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
         }
       }
 
+      const normalizedInvoice = normalizeEntityItem(input.entity, invoice)
       const output: KledoGetResult = {
         entity: input.entity,
-        record: projectFields(input.entity, input.fields, normalizeEntityItem(input.entity, invoice)),
+        record: projectFields(input.entity, input.fields, normalizedInvoice),
         ...(includes.has('line_items') ? { lineItems } : {}),
         ...(includes.has('relation_ids') ? { relations } : {}),
         ...(includes.has('invoice_payments') ? { invoicePayments } : {}),
@@ -2608,7 +2590,12 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
         meta: {
           fetchedAt: now().toISOString(),
           ...(options.tenant ? { tenant: options.tenant } : {}),
-          warnings: [],
+          warnings:
+            normalizedInvoice.settledOn === null
+              ? [
+                  'Kledo gave no explicit settlement date for this paid invoice. A zero balance or the last payment date does not establish when it was settled, so report the settlement date as unconfirmed.',
+                ]
+              : [],
         },
       }
       if (printDocumentResource) {
@@ -2665,8 +2652,55 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
           }
           break
         }
+        case 'invoice_settlement': {
+          const { period, side, dateBasis } = input
+          const { data, pagesRead } = await invoiceSettlement(
+            period,
+            async (params) => {
+              const url = new URL('finance/invoices', baseUrl)
+              url.search = params.toString()
+              return requestJson(url, signal)
+            },
+            invoiceBaseCurrency,
+          )
+          const warnings = ['Invoice totals measure billed value. Cash received and historical balances require separate evidence.']
+          if (data.totalsByCurrency === null) {
+            warnings.push('Unverified currency. All currency totals have been withheld.')
+          }
+          return kledoReportOutputSchema.parse({
+            report: input.report,
+            parameters: { period, side, dateBasis },
+            data,
+            provenance: {
+              endpoint: '/finance/invoices',
+              dateBasis,
+              firstPaymentDate: 'payment_date',
+              invoiceTotal: 'amount_after_tax',
+              pagesRead,
+            },
+            meta: {
+              fetchedAt: now().toISOString(),
+              ...(options.tenant ? { tenant: options.tenant } : {}),
+              source: 'kledo_semantic_adapter',
+              complete: true,
+              warnings,
+            },
+          })
+        }
+        case 'supplier_cash_out':
+        case 'customer_cash_in':
+        case 'invoice_cash_in':
         case 'expense_cash_out': {
-          const data = await expenseCashOut(
+          const report = input.report
+          const incoming = report === 'invoice_cash_in' || report === 'customer_cash_in'
+          const customers = report === 'customer_cash_in'
+          const readCash =
+            input.report === 'supplier_cash_out'
+              ? supplierCashOut.bind(null, input.contactIds)
+              : incoming
+                ? salesCashIn.bind(null, report)
+                : expenseCashOut
+          const data = await readCash(
             input.period,
             async (resource, params, page) => {
               const url = new URL(resource, baseUrl)
@@ -2676,7 +2710,7 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
               const body = await requestJson(url, signal)
               const result = rawEntityPageEnvelopeSchema.parse(body).data
               if (result.current_page !== page || result.per_page !== 100) {
-                throw new KledoError('SCHEMA_MISMATCH', 'Unexpected expense cash out page')
+                throw new KledoError('SCHEMA_MISMATCH', 'Unexpected cash ledger page')
               }
               assertConsistentPagination(result)
               return result
@@ -2685,22 +2719,60 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
               const body = await requestJson(new URL(`${resource}/${id}`, baseUrl), signal)
               return rawEntityDetailEnvelopeSchema.parse(body).data
             },
-            expenseBaseCurrency,
+            report === 'expense_cash_out' ? expenseBaseCurrency : invoiceBaseCurrency,
           )
           const warnings = ['Kledo ledger entries alone do not prove bank settlement.']
+          if (report === 'supplier_cash_out') {
+            warnings.push(
+              'Purchase invoice debits for the specified contact IDs only. Count each payment once. Excludes purchase order deposits, expenses and transfers. A payment may be partial.',
+            )
+          } else if (customers) {
+            warnings.push(
+              'Net invoice payments and sales order deposits by ledger date. Excludes transfers. Deposits are counted once at receipt, even if later applied to an invoice.',
+            )
+          } else if (incoming) {
+            warnings.push(
+              'Net sales invoice receipts only. Excludes sales order advances and transfers. Allocations are before withholding.',
+            )
+          }
           if (data.eventCount && data.total.currency === null) {
-            warnings.push('Kledo did not specify a currency code. Verify it before labeling amounts.')
+            warnings.push(
+              'Kledo did not specify a currency code. Verify it before labeling amounts.',
+            )
           }
           if (data.excludedInvalidCount) warnings.push('Invalid ledger entries were excluded.')
           return kledoReportOutputSchema.parse({
             report: input.report,
-            parameters: { period: input.period },
+            parameters: {
+              period: input.period,
+              ...(input.report === 'supplier_cash_out' ? { contactIds: input.contactIds } : {}),
+            },
             data,
             provenance: {
               ledger: '/finance/bankTrans',
               dateBasis: 'trans_date',
-              transactionTypeId: '15',
-              allocationSource: '/finance/expenses/{id}.transactions',
+              ...(report === 'supplier_cash_out'
+                ? {
+                    transactionTypeIds: ['16', '241'],
+                    individualSource: '/finance/purchaseInvoices/{id}.relations',
+                    batchSource: '/finance/joinedPurchaseInvoices/{id}.transactions',
+                    allocationSource: '/finance/bankTrans/{id}.allocations',
+                  }
+                : customers
+                  ? {
+                      transactionTypeIds: ['17', '23'],
+                      invoiceSource: '/finance/invoices/{id}.relations',
+                      orderSource: '/finance/orders/{id}.transactions',
+                    }
+                  : {
+                      transactionTypeId: incoming ? '17' : '15',
+                      allocationSource: incoming
+                        ? '/finance/invoices/{id}.relations'
+                        : '/finance/expenses/{id}.transactions',
+                    }),
+              ...(incoming
+                ? { cashAmount: 'amount_after_tax', withholdingSource: 'witholdings' }
+                : {}),
             },
             meta: {
               fetchedAt: now().toISOString(),
@@ -3792,7 +3864,12 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
             ...(options.tenant ? { tenant: options.tenant } : {}),
             source: 'kledo_native_report',
             complete: !hasMore,
-            warnings: [],
+            warnings:
+              input.report === 'aged_receivable'
+                ? [
+                    'Keys in each due object: -1 is the total outstanding, -2 is not yet due, and 0 to 4 are overdue by less than one month, 1-2, 2-3, 3-4 and more than 4 months. Do not add -1 to the other keys.',
+                  ]
+                : [],
           },
         }
       }

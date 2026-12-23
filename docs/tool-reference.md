@@ -118,6 +118,12 @@ payment date, amount, and destination bank account when supplied by Kledo. This
 is direct payment-event history, not an authoritative settlement date. Credits
 and non-IP child transaction types remain outside this include.
 
+A `sales_invoice` with nothing outstanding also has `settledOn`, from both
+`kledo_query` and `kledo_get`. It is Kledo's explicit `paid_date` on an active
+invoice with the paid status. Without that evidence it is `null`, and
+`kledo_get` adds a warning. The last payment date can differ from it, so never
+use one for the other. Invoices with a balance do not have the field.
+
 `invoicePaymentLimit` defaults to 50 and is capped at 200. It remains as a
 backward-compatible compact view; new lifecycle-aware callers should use
 `document_lineage` and `payment_events`.
@@ -151,6 +157,163 @@ array. The adapter validates and locally paginates that array, maps
 `total_amount_after_tax` to sales money, exposes `total_count` as `salesCount`
 rather than product quantity, and returns the reported commission as a separate
 money value.
+
+### Sales invoice settlement
+
+Ask `kledo_report` for the full billed value of sales invoices Kledo marks
+settled in an inclusive period. All four fields are required.
+
+```json
+{
+  "report": "invoice_settlement",
+  "side": "sales",
+  "dateBasis": "paid_date",
+  "period": { "from": "2026-11-01", "to": "2026-11-30" }
+}
+```
+
+The server calls `GET /finance/invoices` with `paid_date_from` and
+`paid_date_to` only for date filtering. This includes earlier invoices.
+Compare the result with **Pelunasan Pembayaran Tagihan** using **Tanggal
+Pelunasan**. The default **Tanggal Tagihan** answers a different question.
+
+| Field | Kledo evidence |
+| --- | --- |
+| `documentNumber`, `invoiceDate` | `ref_number`, `trans_date` |
+| `firstPaymentDate` | `payment_date`, or null when absent |
+| `settledOn` | Explicit `paid_date` on a paid sales invoice with zero due |
+| `invoiceTotal` | Full `amount_after_tax` as a decimal string with nullable currency |
+| `currencySource` | Document, verified configured base, or unknown |
+
+An invoice for 100 paid in instalments of 40 in October and 60 in November
+contributes 100 to November's settlement report when Kledo records a November
+settlement. November receipts for that invoice are 60. This report leaves
+`paidInPeriod` and `outstandingAsOf` null. Use [`invoice_cash_in`](#invoice-cash-in)
+for net receipts across invoices, `kledo_get` with
+`payment_events` to inspect receipts and `receivable_by_invoice` for
+a dated receivables snapshot.
+
+`totalsByCurrency` separates known currencies. It is empty for no invoices,
+and null with a warning if any currency is unknown. See
+[base currency configuration](configuration.md#invoice-report-currency).
+The server reads up to 10 pages of 15 invoices automatically. Narrow the
+period if the limit is exceeded. Missing settlement evidence, inconsistent
+pages, duplicate IDs or numbers, flagged reversals, linked returns, write-offs,
+and currency conversions fail the report. Purchases are unsupported.
+
+### Invoice cash in
+
+Use `kledo_report` to measure net sales invoice receipts recorded in the
+cash and bank ledger during an inclusive period. Supply only these fields.
+
+```json
+{
+  "report": "invoice_cash_in",
+  "period": { "from": "2026-11-01", "to": "2026-11-30" }
+}
+```
+
+Compare with **Kas & Bank** across all visible accounts. Include **Terima
+pembayaran tagihan** credits by posting date. The `IP` prefix alone can also
+appear on a sales order deposit. Order deposits and account transfers are
+excluded. A receipt can pay an older invoice or a still-open invoice.
+
+- `total` is the net credit. `grossAllocated` is the invoice value applied
+  and `withheld` is the documented deduction. For an allocation of 100 with
+  withholding of 3 the ledger receives 97.
+- Each event has a payment Document Number and a net `amount`. Its
+  `allocations` describe gross amounts applied to invoices. Never count the
+  same receipt twice or assign its entire net value to every linked invoice.
+- `eventCount` and `invoiceCount` count distinct receipts and distinct invoices.
+  Check `excludedInvalidCount` and warnings. `bankStatementLinked` represents
+  evidence of linkage only. Confirm bank settlement against the statement.
+- Verify the [invoice base currency](configuration.md#invoice-report-currency)
+  before labelling amounts. Converted or mixed currencies, unsupported fees,
+  paybacks, unbalanced allocations and conflicting evidence fail the report.
+  A failed request cannot establish zero receipts.
+
+The server reads up to 100 accounts and 100 valid receipts within 250 reads.
+Shorten the period when the receipt or read limit is exceeded. Use
+[`invoice_settlement`](#sales-invoice-settlement) for the value of invoices
+marked fully settled during the period.
+
+### Customer cash in
+
+Use `kledo_report` for customer receipts including sales order deposits (DP).
+The inclusive period applies to the cash and bank posting date.
+
+```json
+{
+  "report": "customer_cash_in",
+  "period": { "from": "2026-11-01", "to": "2026-11-30" }
+}
+```
+
+- `data.total` equals `invoicePayments.total` plus `salesOrderDeposits.total`.
+  Each group has its own events and document count (`invoiceCount` or
+  `orderCount`). The invoice group already includes [invoice cash in](#invoice-cash-in).
+- Reconcile `grossAllocated` less `withheld` to net receipts. Match event IDs,
+  dates, accounts and net credits against **Kas & Bank**. Exclude transfers.
+  Never use the payment number prefix to classify a deposit.
+- Count a deposit once when received. A later invoice application adds no
+  cash. A deposit requires one verified sales order with matching payment
+  evidence and no fees or deductions. Unsupported evidence fails the entire
+  report. The invoice receipt limits and currency rules apply across both groups.
+- These are ledger credits. Check bank statements independently. Use
+  `profit_loss` for earnings and `cash_flow` for company cash movement.
+
+#### Follow-up questions for a finance review
+
+1. Which contact IDs and branches belong to the principal? Which balances
+   are payable and which are receivable? Show each direction separately.
+2. What was open at the start, what was billed, and which returns or credits
+   changed the balance? Flag documents dated after the cutoff.
+3. Which cash debits paid this principal during the period, including batch
+   payments and older bills? Match allocations to invoices and count each
+   debit once. Show statement linkage separately.
+4. What is outstanding as of the cutoff in `aged_payable`? Separate overdue,
+   due today, next seven days and later by due date. Reconcile opening plus
+   new bills less payments and credits to closing. Explain any residual.
+5. What are MTD and YTD gross and net profit in `profit_loss`? How do net
+   operating, investing and financing flows reconcile opening to closing
+   cash in `cash_flow`? Which commitments fall due before the next collection?
+
+These questions span multiple sources. There is no single principal report.
+When a source cannot establish historical balances or batch allocations,
+identify the missing evidence and leave those totals unconfirmed.
+
+### Supplier cash out
+
+Search `contact` using `kledo_query` first. Check all pages, company names,
+branches and vendor roles. Confirm ambiguous matches before grouping them.
+Pass 1 to 100 distinct string IDs and an inclusive posting period to `kledo_report`.
+
+```json
+{
+  "report": "supplier_cash_out",
+  "contactIds": ["71", "72"],
+  "period": { "from": "2026-03-01", "to": "2026-03-31" }
+}
+```
+
+- `data.total` is the positive amount paid on purchase invoices. It equals
+  `individualPayments.total` plus `batchPayments.total`. Each summary includes
+  its own `eventCount` and distinct `invoiceCount`. One invoice may occur in
+  both groups. Use the overall invoice count for the union.
+- Compare `events` against **Kas & Bank → Kirim** by payment ID, account,
+  date and amount. Type 16 has a `paymentNumber`. Type 241 can have a null
+  payment number, so follow `joinedInvoiceNumber` to the batch. The JPI
+  groups invoices. It is not a second payment.
+- An event's `allocations` describe this debit only. Older invoices and
+  partial payments count. Exclude order deposits, expense payments and
+  transfers. Check the bank statement separately for settlement.
+- Completeness covers provided IDs and visible accounts only. No matches
+  cannot establish that the contact list was complete. Check warnings,
+  `excludedInvalidCount` and [currency configuration](configuration.md#invoice-report-currency).
+- Limits are 100 accounts, 100 matching valid payments, 100 members per
+  batch and 250 reads. One bank item per payment is supported. Missing
+  links, conflicting evidence, unmatched allocations, fees, withholding
+  and mixed or converted currencies fail the report without partial results.
 
 ### Expense payments
 
@@ -195,6 +358,11 @@ payment and 250 logical upstream reads. A limit or incomplete page fails the
 report without a partial total. Shorten the period for high-volume ledgers.
 
 ### Other reports
+
+`aged_receivable` returns Kledo's own aging keys with a warning that explains
+them. In each `due` object, `-1` is the total outstanding, `-2` is not yet due,
+and `0` to `4` are overdue by month. Adding `-1` to the others counts the
+balance twice. The same meaning is not independently verified for `aged_payable`.
 
 Use `sales_order_kpi` for Sales Order deal intake over an inclusive
 transaction-date period, optionally filtered by exact salesperson ID or name.
@@ -314,6 +482,10 @@ with `SCHEMA_MISMATCH`, the same as any other unexpected field shape.
 - `profit_loss`
 - `cash_flow`
 - `expense_cash_out`
+- `invoice_settlement`
+- `invoice_cash_in`
+- `customer_cash_in`
+- `supplier_cash_out`
 - `aged_receivable`
 - `receivable_by_invoice`
 - `aged_payable`
@@ -335,6 +507,12 @@ The MCP client chooses a tool. Users do not need to know Kledo endpoint names.
 | --- | --- |
 | "What remains unpaid on expenses booked in August?" | `kledo_query` on `expense` filtered by `transactionDate` |
 | "How much was paid out for expenses in August, including instalments?" | `kledo_report` with `expense_cash_out` |
+| "How much did we pay this supplier including batches?" | Resolve supplier contacts, then `kledo_report` with `supplier_cash_out`, `period` and `contactIds` |
+| "How much did customers pay including order deposits?" | `kledo_report` with `customer_cash_in` and a period |
+| "How much cash did we receive on sales invoices last month?" | `kledo_report` with `invoice_cash_in` and a period |
+| "When was INV/FIXTURE/462 settled?" | `kledo_get` by `documentNumber`, then read `settledOn` |
+| "What were last month's sales?" | Ask which basis is meant: orders, invoices, receipts or accounting revenue |
+| "Which sales invoices settled last month?" | `kledo_report` with `invoice_settlement`, `sales`, `paid_date` and a period |
 | "Show the latest 20 sales invoices." | `kledo_query` |
 | "Find invoices for PT Maju Jaya." | `kledo_query` |
 | "Is INV/FIXTURE/462 paid, and when was it last updated?" | `kledo_get` by `documentNumber`, with `payment_events` when payment history is needed |
@@ -382,7 +560,7 @@ The catalog describes this source checkout. Check the connected server's
   Sales Invoice only;
 - Sales Invoice can opt into one bounded embedded PDF resource with safe
   metadata; the opaque upstream print locator is never returned or logged;
-- `kledo_report` routes 12 native reports plus the `expense_cash_out`, `sales_order_kpi`,
+- `kledo_report` routes 12 native reports plus the `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `expense_cash_out`, `sales_order_kpi`,
   `dormant_customers`, `receivable_by_invoice`, and `item_price_analysis`
   semantic adapters;
 - paginated reports return signed cursors and non-paginated statements are never
@@ -391,7 +569,7 @@ The catalog describes this source checkout. Check the connected server's
   money as decimal strings.
 
 Most native report payloads remain Kledo-shaped JSON because the public OpenAPI
-document does not define their internal rows. `sales_by_person`, `expense_cash_out`,
+document does not define their internal rows. `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `sales_by_person`, `expense_cash_out`,
 `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and `item_price_analysis` are
 strictly validated adapters.
 The dormancy adapter fully consumes two bounded `incomePerCustomer` windows,

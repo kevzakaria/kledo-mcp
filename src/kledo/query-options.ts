@@ -97,7 +97,7 @@ const commonDocumentFields = [
 ]
 
 const projectedFields: Record<KledoEntity, Set<string>> = {
-  sales_invoice: new Set([...commonDocumentFields, 'salesPerson', 'tags']),
+  sales_invoice: new Set([...commonDocumentFields, 'settledOn', 'salesPerson', 'tags']),
   purchase_invoice: new Set(commonDocumentFields),
   sales_order: new Set([...commonDocumentFields, 'salesPerson', 'tags']),
   purchase_order: new Set(commonDocumentFields),

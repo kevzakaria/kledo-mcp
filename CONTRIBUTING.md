@@ -89,6 +89,9 @@ npm test
 npm run build
 ```
 
+Changes to tool descriptions, schemas or warnings can alter what AI clients
+answer. Check them with the synthetic [cross-client evaluation](docs/evaluation.md).
+
 Tests must use the local fixture adapter or a loopback HTTP fixture. Ordinary
 pull-request tests must never call a live Kledo tenant.
 

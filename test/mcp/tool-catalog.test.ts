@@ -264,6 +264,9 @@ describe('Kledo MCP tool catalog', () => {
     ).toBe(true)
 
     const reportTool = tools.find(({ name }) => name === 'kledo_report')
+    expect(reportTool?.description).toMatch(/customer_cash_in.*invoice payments and sales order deposits/i)
+    expect(reportTool?.description).toMatch(/invoice_cash_in.*net sales invoice receipts.*withholding/i)
+    expect(reportTool?.description).toMatch(/supplier_cash_out.*contactIds.*individual and batch/i)
     expect(reportTool?.description).toMatch(/expense_cash_out.*ledger event date/i)
     expect(reportTool?.description).toMatch(
       /sales_by_person.*grouped by or filtered to a salesperson.*sales_order_kpi.*deal intake.*not revenue.*income_by_customer.*group or rank customers.*dormant_customers.*not proof of churn.*receivable_by_invoice.*memo.*Reference.*item_price_analysis.*exact.*SKU.*sales_by_period.*time buckets/is,
@@ -278,7 +281,11 @@ describe('Kledo MCP tool catalog', () => {
     expect(reportInput.properties).toMatchObject({
       report: {
         enum: expect.arrayContaining([
+          'supplier_cash_out',
           'expense_cash_out',
+          'invoice_settlement',
+          'customer_cash_in',
+          'invoice_cash_in',
           'sales_by_person',
           'dormant_customers',
           'receivable_by_invoice',
@@ -286,7 +293,8 @@ describe('Kledo MCP tool catalog', () => {
           'sales_order_kpi',
         ]),
       },
-      dateBasis: { enum: ['trans_date', 'shipping_date'] },
+      side: { const: 'sales' },
+      dateBasis: { enum: ['trans_date', 'shipping_date', 'paid_date'] },
       salesPersonId: { type: 'string' },
       salesPersonName: { type: 'string' },
       pageSize: { type: 'integer' },
