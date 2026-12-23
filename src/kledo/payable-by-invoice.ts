@@ -101,9 +101,9 @@ function normalize(row: z.infer<typeof invoice>, asOf: string, base?: string) {
   }
 }
 
-type Bill = ReturnType<typeof normalize>
+export type Bill = ReturnType<typeof normalize>
 
-function summarize(bills: Bill[]) {
+export function summarize(bills: Bill[]) {
   const totals = new Map<string, string>()
   for (const {
     remaining: { amount, currency },

@@ -341,7 +341,7 @@ bytes are included in the final frame budget calculation.
   event is returned.
 - Native report rows remain Kledo-shaped when their schema is undocumented,
   except for explicitly validated adapters such as `sales_by_person`,
-  `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `expense_cash_out`, `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and
+  `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `payment_due_schedule`, `expense_cash_out`, `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and
   `item_price_analysis`.
 - `sales_by_person` validates Kledo's current flat response, keeps nested user
   PII out of normalized output, and applies the signed cursor locally because
@@ -382,6 +382,13 @@ bytes are included in the final frame budget calculation.
   The scan stops on conflicting evidence, a change of Jakarta calendar day,
   more than 100 pages or more than 500 open bills. It separates future
   invoice dates before summing current balances by contact and currency.
+- `payment_due_schedule` runs that same scan once and groups its current
+  bills in memory, with no extra reads. Each bill belongs to one due date and
+  each due date to one of six buckets, so counts and known currency totals
+  reconcile at every level. Day distances use UTC midnights of date-only
+  values, which keeps them independent of the host time zone. A group
+  containing an unknown currency withholds its totals. Future invoice dates
+  contribute only a separate count and totals.
 - `aged_payable` routes `asOf`, pagination and optional warehouse IDs to
   `GET /reportings/agedPayable`. Every page carries a warning about
   historical coverage. A final page completes pagination only. The native

@@ -45,6 +45,7 @@ data returned by Kledo instead of inferring a parent from diagram position.
 | PD | `GET /finance/purchaseDeliveries` | `GET /finance/purchaseDeliveries/{id}` | `purchase_delivery` query/get |
 | PI | `GET /finance/purchaseInvoices?trans_type_ids=3` | `GET /finance/purchaseInvoices/{id}` | `purchase_invoice` query/get; `document_lineage` and `payment_events` includes |
 | Current Supplier Payable | `GET /finance/purchaseInvoices` type 3 by contact | Current `due` on bills issued through today in Jakarta, with future bills separate | `kledo_report` with `payable_by_invoice` and explicit contact IDs |
+| Payment Due Schedule | Same scan as Current Supplier Payable | Current `due` grouped by `due_date`, with bills lacking one kept separate | `kledo_report` with `payment_due_schedule` and explicit contact IDs |
 | Supplier Cash Out | `GET /finance/bankTrans` by account, period and types 16 and 241 | Bank items link to `GET /finance/purchaseInvoices/{id}` or `GET /finance/joinedPurchaseInvoices/{id}` | `kledo_report` with `supplier_cash_out` and explicit contact IDs |
 | PP | Not exposed as a standalone list | Purchase Invoice `relations[]` and `transactions[]` | `purchase_invoice` get with `payment_events` |
 | Expense | `GET /finance/expenses` | `GET /finance/expenses/{id}` | `expense` query, then get by returned `id` |

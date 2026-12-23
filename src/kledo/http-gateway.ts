@@ -40,6 +40,7 @@ import {
 } from './gateway.js'
 import { salesCashIn } from './invoice-cash-in.js'
 import { payableByInvoice, payableDate } from './payable-by-invoice.js'
+import { paymentDueSchedule } from './payment-due-schedule.js'
 import { invoiceSettlement } from './invoice-settlement.js'
 import { assertConsistentPagination } from './pagination.js'
 import {
@@ -2665,10 +2666,11 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
           }
           break
         }
-        case 'payable_by_invoice': {
+        case 'payable_by_invoice':
+        case 'payment_due_schedule': {
           const asOf = payableDate(now())
           if (input.asOf !== undefined && input.asOf !== asOf)
-            invalid('payable_by_invoice only supports today in Asia/Jakarta. Omit asOf for current balances.')
+            invalid(`${input.report} only supports today in Asia/Jakarta. Omit asOf for current balances.`)
           const { data, pagesRead, rowsScanned } = await payableByInvoice(
             input.contactIds,
             asOf,
@@ -2682,17 +2684,24 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
           const fetchedAt = now()
           if (payableDate(fetchedAt) !== asOf)
             throw new KledoError('SCHEMA_MISMATCH', 'The reporting day changed. Retry the current balance scan.')
+          const schedule = input.report === 'payment_due_schedule'
           const warnings = [
             'Current remaining balances on visible purchase invoices for the selected contacts only. Historical balances and cash paid require separate evidence.',
           ]
+          if (schedule)
+            warnings.push('Due dates come from the bills. They do not show when payment is planned or made.')
           if (data.excludedFuture.invoiceCount)
-            warnings.push('Future-dated invoices are listed separately in excludedFuture and excluded from current totals.')
+            warnings.push(
+              schedule
+                ? 'Future-dated invoices are counted in excludedFuture only. Use payable_by_invoice to list them.'
+                : 'Future-dated invoices are listed separately in excludedFuture and excluded from current totals.',
+            )
           if (!data.totalsByCurrency || !data.excludedFuture.totalsByCurrency)
             warnings.push('Unverified currency. Affected totals are withheld.')
           return kledoReportOutputSchema.parse({
             report: input.report,
             parameters: { asOf, contactIds: input.contactIds },
-            data,
+            data: schedule ? paymentDueSchedule(data, asOf) : data,
             provenance: {
               endpoint: '/finance/purchaseInvoices',
               basis: 'current_remaining',

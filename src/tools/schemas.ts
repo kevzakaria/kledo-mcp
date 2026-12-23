@@ -36,6 +36,7 @@ export const kledoReportNameSchema = z.enum([
   'invoice_cash_in',
   'supplier_cash_out',
   'payable_by_invoice',
+  'payment_due_schedule',
   'expense_cash_out',
   'invoice_settlement',
   'aged_receivable',
@@ -381,6 +382,7 @@ export const kledoReportInputSchema = z.discriminatedUnion('report', [
   z.object({ report: z.literal('customer_cash_in'), period: periodSchema }).strict(),
   z.object({ report: z.literal('invoice_cash_in'), period: periodSchema }).strict(),
   z.object({ report: z.literal('payable_by_invoice'), ...payableParameters }).strict(),
+  z.object({ report: z.literal('payment_due_schedule'), ...payableParameters }).strict(),
   z.object({ report: z.literal('supplier_cash_out'), ...supplierParameters }).strict(),
   z.object({ report: z.literal('expense_cash_out'), period: periodSchema }).strict(),
   z.object({ report: z.literal('invoice_settlement'), ...settlementParameters }).strict(),
@@ -1130,6 +1132,34 @@ const payableByInvoiceOutputSchema = z.object({
   meta: resultMetaSchema.extend({ source: z.literal('kledo_semantic_adapter') }),
 }).strict()
 
+const dueBucketSchema = z.enum([
+  'overdue',
+  'due_today',
+  'due_in_1_to_7_days',
+  'due_in_8_to_30_days',
+  'due_after_30_days',
+  'unknown_due_date',
+])
+const paymentDueScheduleOutputSchema = payableByInvoiceOutputSchema.extend({
+  report: z.literal('payment_due_schedule'),
+  data: payableSummary.extend({
+    buckets: z.array(payableSummary.extend({ bucket: dueBucketSchema })).length(6)
+      .describe('Disjoint calendar-day buckets relative to asOf. Every bucket is present, even when empty.'),
+    dueDates: z.array(payableSummary.extend({
+      dueDate: isoDateSchema.nullable(),
+      bucket: dueBucketSchema,
+      invoices: z.array(z.object({
+        id: idSchema,
+        contactId: idSchema,
+        documentNumber: z.string().min(1),
+        remaining: normalizedMoneyOutputSchema,
+        currencySource: z.enum(['document', 'configured_base', 'unknown']),
+      }).strict()).min(1).max(500),
+    })).max(500).describe('Ascending due dates. Bills without a due date come last under null.'),
+    excludedFuture: payableSummary.describe('Open bills with an invoice date after asOf. Not in any bucket or due date.'),
+  }),
+})
+
 const invoiceSettlementOutputSchema = z.object({
   report: z.literal('invoice_settlement'),
   parameters: z.object(settlementParameters).strict(),
@@ -1369,6 +1399,7 @@ const otherKledoReportOutputSchema = z
       'expense_cash_out',
       'supplier_cash_out',
       'payable_by_invoice',
+      'payment_due_schedule',
       'invoice_settlement',
       'sales_by_person',
       'sales_order_kpi',
@@ -1389,6 +1420,7 @@ export const kledoReportOutputSchema = z.discriminatedUnion('report', [
   invoiceCashInOutputSchema,
   customerCashInOutputSchema,
   payableByInvoiceOutputSchema,
+  paymentDueScheduleOutputSchema,
   invoiceSettlementOutputSchema,
   salesByPersonReportOutputSchema,
   salesOrderKpiReportOutputSchema,

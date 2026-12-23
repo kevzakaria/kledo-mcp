@@ -194,6 +194,14 @@ with the same `contactIds` and omit `period`. It reads current balances
 using today's date in Jakarta and lists future bills under `excludedFuture`.
 This mode is unavailable in npm 0.6.0.
 
+To see when those bills fall due, use
+[`payment_due_schedule`](docs/tool-reference.md#payment-due-schedule)
+with the same `contactIds`. The report groups remaining balances by due date.
+Its six buckets cover overdue bills, bills due today, in 1 to 7 days, in 8
+to 30 days, in more than 30 days, and bills with no due date. Actual and
+planned payments can fall on different dates. This mode is also unavailable
+in npm 0.6.0.
+
 For earlier dates, `aged_payable` returns Kledo's summary. Check later
 batch allocations before quoting a closing balance. See
 [historical supplier aging](docs/tool-reference.md#historical-supplier-aging).
