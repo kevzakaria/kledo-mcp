@@ -81,6 +81,12 @@ _Avoid_: Purchase Order, Purchase Invoice
 A vendor billing document that creates or settles a payable.
 _Avoid_: Purchase Payment
 
+**Current Supplier Payable**:
+The positive remaining balance on a visible Purchase Invoice issued through
+today in Jakarta. Future-dated bills are separate. A later payment can
+change this snapshot, so it cannot establish a historical closing balance.
+_Avoid_: Original purchase value, supplier cash out, receivable offset
+
 **Purchase Payment (PP)**:
 A payment applied to a Purchase Invoice.
 _Avoid_: Purchase Invoice, purchase value

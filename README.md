@@ -70,7 +70,7 @@ Yang dibutuhkan:
 
 Kalau MCP client sudah menyediakan `KLEDO_API_BASE_URL` dan `KLEDO_API_TOKEN`
 lewat environment privat, gunakan command stdio `npx` dengan argumen
-`["--yes", "kledo-mcp@0.6.0"]` untuk memakai versi ini.
+`["--yes", "kledo-mcp@0.6.0"]` untuk memakai release 0.6.0.
 Lihat [contoh konfigurasi](docs/client-setup.md#npm-package).
 
 ### Build dari source
@@ -179,6 +179,12 @@ nama perusahaan dan cabang, lalu kirim `contactIds` dan `period` ke
 `kledo_report`. Hasilnya memisahkan pembayaran individual dan gabungan
 berdasarkan tanggal debit, termasuk cicilan invoice lama. DP pembelian,
 biaya, dan transfer internal dikecualikan.
+
+Untuk sisa utang per tagihan, pakai
+[`payable_by_invoice`](docs/tool-reference.md#current-supplier-payables)
+dengan `contactIds` yang sama, tanpa `period`. Laporan memakai saldo saat
+dibaca dan tanggal hari ini di Jakarta. Tagihan bertanggal mendatang
+muncul terpisah di `excludedFuture`. Fitur ini belum ada di npm 0.6.0.
 
 ### Biaya dan cash out
 

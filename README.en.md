@@ -85,7 +85,7 @@ Requirements:
 
 If your MCP client supplies `KLEDO_API_BASE_URL` and `KLEDO_API_TOKEN` through
 its private environment, set the stdio command to `npx` with arguments
-`["--yes", "kledo-mcp@0.6.0"]`. This pins the release described here.
+`["--yes", "kledo-mcp@0.6.0"]`. This pins release 0.6.0.
 See [client setup](docs/client-setup.md#npm-package) for the configuration.
 
 ### Build from source
@@ -187,6 +187,12 @@ and branches, then pass `contactIds` and `period` to `kledo_report` with
 [`supplier_cash_out`](docs/tool-reference.md#supplier-cash-out). It separates
 individual and batch payments by debit date, including instalments on older
 invoices. It excludes purchase deposits, expenses and transfers.
+
+For the remaining balance on each bill, use
+[`payable_by_invoice`](docs/tool-reference.md#current-supplier-payables)
+with the same `contactIds` and omit `period`. It reads current balances
+using today's date in Jakarta and lists future bills under `excludedFuture`.
+This mode is unavailable in npm 0.6.0.
 
 ### Expenses and cash out
 

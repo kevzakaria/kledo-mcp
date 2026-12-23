@@ -298,6 +298,49 @@ These questions span multiple sources. There is no single principal report.
 When a source cannot establish historical balances or batch allocations,
 identify the missing evidence and leave those totals unconfirmed.
 
+### Current supplier payables
+
+Use the source build for this report. Resolve all relevant supplier contacts
+with `kledo_query`, check branches and vendor roles and confirm ambiguous
+matches. Pass 1 to 100 distinct string IDs to `kledo_report`.
+
+```json
+{
+  "report": "payable_by_invoice",
+  "contactIds": ["801", "802"]
+}
+```
+
+- Omit `period` and `asOf`. The server returns today's date in Asia/Jakarta
+  and rejects other dates. The source supplies balances at retrieval time.
+  Even a payment posted with a later date can affect those balances.
+- `data.invoices` contains visible unpaid and partially paid Purchase Invoices
+  issued through today, including older bills. Each row gives the contact ID,
+  document number, invoice date, due date, original total, remaining balance,
+  currency source and payment state. A null due date yields `unknown`.
+  Other due states are `overdue`, `due_today` and `not_due`.
+- `data.totalsByCurrency` sums remaining balances. `data.contacts` includes
+  every requested ID. Zero visible open bills give a count of zero and an
+  empty totals array. This does not establish access to every bill or prove
+  the contact exists. Unknown currencies withhold affected totals (`null`).
+  See [invoice currency](configuration.md#invoice-report-currency).
+- `data.excludedFuture` holds open bills dated after today and their own
+  totals. Each contact includes a separate future summary. Keep receivables
+  separate even when a supplier also buys from you.
+- Compare each current document number, invoice date, due date and remaining
+  amount to the purchase invoice list and the vendor detail in **Umur Hutang**.
+  Check the **Belum Jatuh Tempo** column separately from overdue buckets.
+  Cross-check **Anda Hutang** against the combined current and future groups.
+  Investigate differences before claiming a reconciliation.
+- The server reads all visible statuses and dates in pages of 50. It rejects
+  duplicate IDs or numbers, changed page counts, unverified conversions,
+  mixed currencies on one page, inconsistent balances or incomplete pages.
+  Over 100 pages or 500 open bills including future invoices fails the scan.
+  Narrow the contact selection if needed. No partial total is returned.
+- Use `supplier_cash_out` for ledger debits. For a historical cutoff,
+  `aged_payable` provides a separate summary. Never backdate a current
+  invoice balance or infer the amount paid from a reduction in a bill.
+
 ### Supplier cash out
 
 Search `contact` using `kledo_query` first. Check all pages, company names,
@@ -493,7 +536,7 @@ with `SCHEMA_MISMATCH`, the same as any other unexpected field shape.
 
 ## Report catalog
 
-The 21 report names below are values of the `report` argument to
+The 22 report names below are values of the `report` argument to
 `kledo_report`. Choose the date and source that match the question.
 
 | Question | Report | Basis |
@@ -501,6 +544,7 @@ The 21 report names below are values of the `report` argument to
 | Which sales invoices became fully settled? | [`invoice_settlement`](#sales-invoice-settlement) | Full billed value by explicit settlement date |
 | How much came in on invoices? | [`invoice_cash_in`](#invoice-cash-in) | Net invoice receipts by ledger date |
 | How much did customers pay including deposits? | [`customer_cash_in`](#customer-cash-in) | Invoice receipts plus sales order deposits by ledger date |
+| Which supplier bills remain open? | [`payable_by_invoice`](#current-supplier-payables) | Current remaining amounts with future bills separate |
 | How much went to selected suppliers? | [`supplier_cash_out`](#supplier-cash-out) | Individual and batch purchase payments by ledger date |
 | How much went toward expenses? | [`expense_cash_out`](#expense-payments) | Expense payments by ledger date |
 
@@ -520,6 +564,7 @@ establish a balance per bill.
 - `invoice_cash_in`
 - `customer_cash_in`
 - `supplier_cash_out`
+- `payable_by_invoice`
 - `aged_receivable`
 - `receivable_by_invoice`
 - `aged_payable`
@@ -541,6 +586,7 @@ The MCP client chooses a tool. Users do not need to know Kledo endpoint names.
 | --- | --- |
 | "What remains unpaid on expenses booked in August?" | `kledo_query` on `expense` filtered by `transactionDate` |
 | "How much was paid out for expenses in August, including instalments?" | `kledo_report` with `expense_cash_out` |
+| "Which bills do we still owe this supplier?" | Resolve supplier contacts, then `kledo_report` with `payable_by_invoice` and `contactIds` |
 | "How much did we pay this supplier including batches?" | Resolve supplier contacts, then `kledo_report` with `supplier_cash_out`, `period` and `contactIds` |
 | "How much did customers pay including order deposits?" | `kledo_report` with `customer_cash_in` and a period |
 | "How much cash did we receive on sales invoices last month?" | `kledo_report` with `invoice_cash_in` and a period |
@@ -594,7 +640,7 @@ The catalog describes this source checkout. Check the connected server's
   Sales Invoice only;
 - Sales Invoice can opt into one bounded embedded PDF resource with safe
   metadata; the opaque upstream print locator is never returned or logged;
-- `kledo_report` routes 12 native reports plus the `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `expense_cash_out`, `sales_order_kpi`,
+- `kledo_report` routes 12 native reports plus the `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `expense_cash_out`, `sales_order_kpi`,
   `dormant_customers`, `receivable_by_invoice`, and `item_price_analysis`
   semantic adapters;
 - paginated reports return signed cursors and non-paginated statements are never
@@ -603,7 +649,7 @@ The catalog describes this source checkout. Check the connected server's
   money as decimal strings.
 
 Most native report payloads remain Kledo-shaped JSON because the public OpenAPI
-document does not define their internal rows. `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `sales_by_person`, `expense_cash_out`,
+document does not define their internal rows. `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `sales_by_person`, `expense_cash_out`,
 `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and `item_price_analysis` are
 strictly validated adapters.
 The dormancy adapter fully consumes two bounded `incomePerCustomer` windows,

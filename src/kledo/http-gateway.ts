@@ -39,6 +39,7 @@ import {
   type KledoGetResult,
 } from './gateway.js'
 import { salesCashIn } from './invoice-cash-in.js'
+import { payableByInvoice, payableDate } from './payable-by-invoice.js'
 import { invoiceSettlement } from './invoice-settlement.js'
 import { assertConsistentPagination } from './pagination.js'
 import {
@@ -2663,6 +2664,52 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
             parameters.comparePeriod = input.comparePeriod
           }
           break
+        }
+        case 'payable_by_invoice': {
+          const asOf = payableDate(now())
+          if (input.asOf !== undefined && input.asOf !== asOf)
+            invalid('payable_by_invoice only supports today in Asia/Jakarta. Omit asOf for current balances.')
+          const { data, pagesRead, rowsScanned } = await payableByInvoice(
+            input.contactIds,
+            asOf,
+            async (params) => {
+              const url = new URL('finance/purchaseInvoices', baseUrl)
+              url.search = params.toString()
+              return requestJson(url, signal)
+            },
+            invoiceBaseCurrency,
+          )
+          const fetchedAt = now()
+          if (payableDate(fetchedAt) !== asOf)
+            throw new KledoError('SCHEMA_MISMATCH', 'The reporting day changed. Retry the current balance scan.')
+          const warnings = [
+            'Current remaining balances on visible purchase invoices for the selected contacts only. Historical balances and cash paid require separate evidence.',
+          ]
+          if (data.excludedFuture.invoiceCount)
+            warnings.push('Future-dated invoices are listed separately in excludedFuture and excluded from current totals.')
+          if (!data.totalsByCurrency || !data.excludedFuture.totalsByCurrency)
+            warnings.push('Unverified currency. Affected totals are withheld.')
+          return kledoReportOutputSchema.parse({
+            report: input.report,
+            parameters: { asOf, contactIds: input.contactIds },
+            data,
+            provenance: {
+              endpoint: '/finance/purchaseInvoices',
+              basis: 'current_remaining',
+              timeZone: 'Asia/Jakarta',
+              invoiceDate: 'trans_date',
+              remaining: 'due',
+              pagesRead,
+              rowsScanned,
+            },
+            meta: {
+              fetchedAt: fetchedAt.toISOString(),
+              ...(options.tenant ? { tenant: options.tenant } : {}),
+              source: 'kledo_semantic_adapter',
+              complete: true,
+              warnings,
+            },
+          })
         }
         case 'invoice_settlement': {
           const { period, side, dateBasis } = input

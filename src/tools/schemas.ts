@@ -35,6 +35,7 @@ export const kledoReportNameSchema = z.enum([
   'customer_cash_in',
   'invoice_cash_in',
   'supplier_cash_out',
+  'payable_by_invoice',
   'expense_cash_out',
   'invoice_settlement',
   'aged_receivable',
@@ -332,6 +333,11 @@ const supplierParameters = {
     .refine((ids) => new Set(ids).size === ids.length, 'Use distinct supplier contact IDs'),
 }
 
+const payableParameters = {
+  contactIds: supplierParameters.contactIds,
+  asOf: isoDateSchema.describe('Today in Asia/Jakarta only. Defaults to today.').optional(),
+}
+
 const settlementParameters = {
   side: z.literal('sales'),
   dateBasis: z.literal('paid_date'),
@@ -374,6 +380,7 @@ export const kledoReportInputSchema = z.discriminatedUnion('report', [
     .strict(),
   z.object({ report: z.literal('customer_cash_in'), period: periodSchema }).strict(),
   z.object({ report: z.literal('invoice_cash_in'), period: periodSchema }).strict(),
+  z.object({ report: z.literal('payable_by_invoice'), ...payableParameters }).strict(),
   z.object({ report: z.literal('supplier_cash_out'), ...supplierParameters }).strict(),
   z.object({ report: z.literal('expense_cash_out'), period: periodSchema }).strict(),
   z.object({ report: z.literal('invoice_settlement'), ...settlementParameters }).strict(),
@@ -1084,6 +1091,45 @@ export const kledoGetOutputSchema = z
   })
   .strict()
 
+const payableSummary = z.object({
+  invoiceCount: z.number().int().nonnegative(),
+  totalsByCurrency: z.array(normalizedMoneyOutputSchema).nullable(),
+}).strict()
+const payableInvoices = z.array(z.object({
+  id: idSchema,
+  contactId: idSchema,
+  documentNumber: z.string().min(1),
+  invoiceDate: isoDateSchema,
+  dueDate: isoDateSchema.nullable(),
+  invoiceTotal: normalizedMoneyOutputSchema,
+  remaining: normalizedMoneyOutputSchema,
+  currencySource: z.enum(['document', 'configured_base', 'unknown']),
+  paymentState: z.enum(['unpaid', 'partially_paid']),
+  dueStatus: z.enum(['overdue', 'due_today', 'not_due', 'unknown']),
+}).strict()).max(500)
+const payableByInvoiceOutputSchema = z.object({
+  report: z.literal('payable_by_invoice'),
+  parameters: z.object({ ...payableParameters, asOf: isoDateSchema }).strict(),
+  data: payableSummary.extend({
+    invoices: payableInvoices,
+    contacts: z.array(payableSummary.extend({
+      contactId: idSchema,
+      excludedFuture: payableSummary,
+    })).min(1).max(100),
+    excludedFuture: payableSummary.extend({ invoices: payableInvoices }),
+  }),
+  provenance: z.object({
+    endpoint: z.literal('/finance/purchaseInvoices'),
+    basis: z.literal('current_remaining'),
+    timeZone: z.literal('Asia/Jakarta'),
+    invoiceDate: z.literal('trans_date'),
+    remaining: z.literal('due'),
+    pagesRead: z.number().int().positive(),
+    rowsScanned: z.number().int().nonnegative(),
+  }).strict(),
+  meta: resultMetaSchema.extend({ source: z.literal('kledo_semantic_adapter') }),
+}).strict()
+
 const invoiceSettlementOutputSchema = z.object({
   report: z.literal('invoice_settlement'),
   parameters: z.object(settlementParameters).strict(),
@@ -1322,6 +1368,7 @@ const otherKledoReportOutputSchema = z
       'invoice_cash_in',
       'expense_cash_out',
       'supplier_cash_out',
+      'payable_by_invoice',
       'invoice_settlement',
       'sales_by_person',
       'sales_order_kpi',
@@ -1341,6 +1388,7 @@ export const kledoReportOutputSchema = z.discriminatedUnion('report', [
   supplierCashOutOutputSchema,
   invoiceCashInOutputSchema,
   customerCashInOutputSchema,
+  payableByInvoiceOutputSchema,
   invoiceSettlementOutputSchema,
   salesByPersonReportOutputSchema,
   salesOrderKpiReportOutputSchema,
