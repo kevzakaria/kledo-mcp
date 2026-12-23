@@ -21,6 +21,9 @@ naming the invoice, and every case runs in a new session.
 
 ## Run it
 
+Use a source checkout with dependencies installed via `npm ci`. The published
+npm package omits the evaluation runner, fixtures and results.
+
 `npm test` includes the offline checks in `test/eval/eval.node.mjs`. They need no
 AI client. The commands below use the signed-in client's own quota.
 
@@ -61,10 +64,12 @@ beside the automatic verdict.
 
 ## Results on 22 December 2026
 
-These results use synthetic data and an unreleased local build. Each count is
-one run per case and language, reviewed by hand. The runs predate support
-for linked sales returns, stricter settlement checks and credit memo warnings.
-They have not been repeated on those changes.
+These scores describe a development build tested before
+[v0.6.0](https://github.com/kevzakaria/kledo-mcp/releases/tag/v0.6.0).
+Each baseline and candidate score uses one run per synthetic case and
+language, reviewed by hand. The release added linked sales returns, stricter
+settlement checks and credit memo warnings after these runs. The final
+v0.6.0 package has no separate cross-client score.
 
 | Client and model | Before | After | Repeat of cases 01, 03, 06, 08 |
 | --- | :---: | :---: | :---: |

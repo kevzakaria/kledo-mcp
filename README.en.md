@@ -81,6 +81,15 @@ Requirements:
 - npm
 - access to a Kledo tenant's Open API page
 
+### Run the npm package
+
+If your MCP client supplies `KLEDO_API_BASE_URL` and `KLEDO_API_TOKEN` through
+its private environment, set the stdio command to `npx` with arguments
+`["--yes", "kledo-mcp@0.6.0"]`. This pins the release described here.
+See [client setup](docs/client-setup.md#npm-package) for the configuration.
+
+### Build from source
+
 ```bash
 git clone https://github.com/kevzakaria/kledo-mcp.git
 cd kledo-mcp
@@ -156,7 +165,9 @@ examples, and current implementation status.
 Use [`kledo_report` with `invoice_settlement`](docs/tool-reference.md#sales-invoice-settlement),
 `side: "sales"`, `dateBasis: "paid_date"` and a `period` to find invoices settled
 during that period. The full invoice value includes instalments received in
-earlier periods. Use `kledo_get` with `payment_events` for individual receipts.
+earlier periods. A linked return leaves the full billed value in this report.
+Use `kledo_get` with `payment_events` for direct receipts. An applied credit
+memo can reduce the balance without a cash receipt.
 
 ### Invoice cash in
 
@@ -241,6 +252,7 @@ Full history lives in [CHANGELOG.md](CHANGELOG.md).
 | [Client setup](docs/client-setup.md) | Hermes, Codex, Claude Desktop, Cursor, and MCP Inspector |
 | [Tool reference](docs/tool-reference.md) | Tool contracts, entity catalog, reports, and example questions |
 | [Document cycle map](docs/kledo-document-cycle-map.md) | QU/SO/DO/INV/IP and PQ/PO/PD/PI/PP mapping across transaction types, API, and MCP |
+| [Cross-client evaluation](https://github.com/kevzakaria/kledo-mcp/blob/main/docs/evaluation.md) | Source-only synthetic fixtures, scoring and historical results |
 | [Architecture](docs/architecture.md) | Data flow, protocol target, boundaries, transport behavior, and safe failures |
 | [Security policy](SECURITY.md) | Vulnerability reporting and credential safety |
 

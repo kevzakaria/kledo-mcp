@@ -5,7 +5,33 @@ variables can use Kledo MCP. The named clients below are non-exhaustive setup
 examples, not runtime dependencies. Browser steps are performed by the human
 operator only.
 
-Build the project and configure credentials first:
+## npm package
+
+For a client that inherits the [required environment variables](configuration.md#environment-variables)
+from a private launcher or secret manager, use this stdio entry with Node.js
+22.19 or later and npm. The example pins the server to v0.6.0.
+
+```json
+{
+  "mcpServers": {
+    "kledo": {
+      "command": "npx",
+      "args": ["--yes", "kledo-mcp@0.6.0"]
+    }
+  }
+}
+```
+
+Supply `KLEDO_API_BASE_URL` and `KLEDO_API_TOKEN` to the process. Keep tokens out
+of command arguments and shared client files. A client launched from the
+desktop may need its own environment configuration. Restart the server after
+upgrading, then refresh the tool list. The four new reports are options on
+`kledo_report`. See the [report catalog](tool-reference.md#report-catalog).
+
+## Source checkout
+
+Use a checkout for the setup wizard, local builds and developer fixtures.
+From the repository root, build the project and configure credentials first:
 
 ```bash
 npm ci
