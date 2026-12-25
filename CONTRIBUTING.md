@@ -5,7 +5,7 @@ tenant per process, one stdio server, and three read-only tools. Contributions
 should preserve that shape unless maintainers have agreed to a design change.
 
 By submitting a contribution, you agree that it is licensed under the
-[Apache License 2.0](LICENSE).
+[MIT License](LICENSE).
 
 ## Before starting
 
