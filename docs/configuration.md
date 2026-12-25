@@ -16,12 +16,16 @@ practical expiry and access scope available in Kledo.
 
 ## Setup wizard
 
-From a source checkout:
+Clone the repository with Git, or start at `npm ci` in an existing checkout.
 
 ```bash
+git clone https://github.com/kevzakaria/kledo-mcp.git
+cd kledo-mcp
 npm ci
 npm run setup
 ```
+
+After setup, use the printed command in your [MCP client](client-setup.md#source-checkout).
 
 The repeatable Bash wizard lives at [`scripts/setup.sh`](../scripts/setup.sh).
 It is designed for macOS, Linux, and WSL. Set `ENV_FILE` if the local env file
