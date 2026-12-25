@@ -554,31 +554,102 @@ requires independent reconciliation.
 ```
 
 Continue with `pageInfo.nextCursor` while `hasMore` is true. Keep the date,
-warehouse selection and page size unchanged. Omit `warehouseIds` for the
-unfiltered report. This mode has no contact filter or invoice drill-down.
-`meta.complete` describes pagination. It cannot certify financial coverage.
+warehouse selection and page size unchanged, or the cursor is rejected with
+`INVALID_CURSOR`. Omit `warehouseIds` for the unfiltered report. This mode has
+no contact filter or invoice drill-down.
 
-| Source | Supported use | Limit |
+| Outcome | What it establishes |
+| --- | --- |
+| `meta.complete: true` | The last page was reached. It cannot certify financial coverage. |
+| Success with `pageInfo.total: 0` | The response contains no rows. It cannot confirm that filters were applied or establish a zero balance. |
+| `FORBIDDEN`, `AUTH_INVALID` or `NOT_FOUND` | The report is unavailable to this token or tenant. The balance is unknown. |
+| Any other error on any page | The report is incomplete. Discard the pages already read and start again. |
+
+#### Historical source decision
+
+A verified historical supplier balance is currently **NO-GO**. No reviewed
+source has established one.
+
+| Need | Source | Decision | Reason |
+| --- | --- | --- | --- |
+| Open balance per bill today | `payable_by_invoice` | GO | Reads visible current balances. Date filters cannot restore an earlier balance. |
+| Payments between two dates | `supplier_cash_out` | GO | Reads individual and batch debits with invoice allocations. It cannot establish an opening balance or explain every adjustment. |
+| Kledo's own summary on a date | `aged_payable` | GO as a labeled quote | Routing and pagination are fixture-tested. Live field meanings, currency and warehouse handling remain unverified. |
+| Verified closing balance on a past date | `aged_payable` | NO-GO | Invoice coverage at an earlier cutoff is unverified, and rows have no invoice drill-down. |
+| Verified closing balance on a past date | **Umur Hutang** in the UI | NO-GO | A read-only comparison found earlier bills absent from the older view after later batch payments. The cause is unconfirmed. |
+| Opening balance derived from today and payments | `payable_by_invoice` with `supplier_cash_out` | NO-GO | Returns, credits, corrections and hidden documents can also change a balance. |
+
+#### What the comparison showed
+
+In a read-only check, the older UI view included a bill paid individually
+later. It omitted earlier bills paid later through joined purchase invoices.
+At an intermediate cutoff, the remaining gap matched just the allocations
+paid after that date. A separate partial payment matched the remaining
+balance at both ends of the check.
+
+A diagnostic comparison of the purchase invoice list reproduced the same
+set of omitted bills. For the same contacts and paid-date range, compare
+type 3 rows with and without `is_not_joined=1`. Match the difference by
+invoice ID and number to type 241 payment allocations. Check the linked
+type 240 documents separately. Their issue dates can be later than the
+original bills. Counting both the group and its members doubles the value.
+
+This is evidence of a coverage gap, not proof of how Kledo implements the
+aging view. The list filter is a diagnostic on the purchase invoice API.
+It is not a report parameter. The native aging response was outside the
+permitted live reads. Its fields and warehouse behavior remain unverified.
+Recheck coverage with independent invoice and adjustment evidence before
+using a historical balance.
+
+#### Two-cutoff check
+
+Use this manual, read-only check to test a historical source. Keep real names,
+numbers and amounts out of shared notes. Replace them with labels such as
+Vendor A and Bill 1.
+
+1. Fix the scope. Choose cutoff A, a later cutoff B, the
+   [confirmed vendor IDs](#supplier-contact-scope), the warehouse selection
+   and one verified currency. Include vendors whose current balance is zero,
+   one vendor paid individually and one paid by batch.
+2. Read **Umur Hutang** for A and for B with the same scope. Open each
+   vendor's detail from page one and read every page. The number of unique
+   bills must match the displayed count.
+3. For each bill, note its number, invoice date, due date and remaining
+   amount at A and B. Check both upcoming and overdue columns. In the
+   observed UI the **Total** column alone omitted amounts not yet due.
+4. Where access permits, run `aged_payable` for A and B with the same warehouse
+   and read every page. Otherwise record the source as unavailable.
+   Start again if `pageInfo.total` changes between pages. Compare totals only
+   after confirming what each native field means. UI column meanings and
+   receivable keys do not carry over.
+5. Run `supplier_cash_out` from the day after A through B. It has no
+   warehouse filter, so note payments on bills outside the chosen warehouse.
+   Count each debit once and match batch allocations to their member invoices.
+6. Classify each bill using this table. The examples assume no other
+   movements. The payment rows assume the bill was already open at A.
+
+| Bill | Expected at A | Expected at B |
 | --- | --- | --- |
-| `payable_by_invoice` | Visible current balances per bill | Invoice and payment date filters cannot restore an earlier balance. |
-| `aged_payable` | Native rows on the requested date | Routing and pagination are fixture-tested. Live field meanings, currency and warehouse handling remain unverified for this endpoint. |
-| **Umur Hutang** in the UI | Cross-check vendor totals and detail by due date | A read-only comparison found earlier bills absent from the older view after later batch payments. The cause is unconfirmed. |
-| `supplier_cash_out` | Individual and batch debits with invoice allocations | A debit explains a cash movement. It cannot establish the opening balance or explain every adjustment. |
+| Dated on or before A and unpaid | Listed | Listed with the same remaining amount |
+| Dated after A and through B | Absent | Listed if still open |
+| Partly paid between A and B | Listed before the payment | Listed, lower by the allocated amount |
+| Fully paid individually between A and B | Listed | Absent |
+| Paid by batch between A and B | Listed. If absent, record a coverage gap | Absent, or lower by the allocated amount |
 
-For a historical check, compare two cutoffs using the same vendor IDs,
-warehouse scope and verified currency. Include vendors whose current
-balance is zero. In the UI, open each vendor's separate detail from page
-one, check unique bill numbers against the displayed count and compare
-each remaining amount. Check both upcoming and overdue columns. In the
-observed UI the **Total** column alone omitted amounts not yet due. Do
-not transfer UI column meanings or receivable keys to native payable rows.
+7. Per vendor, compute the residual as the balance at B less the balance at A,
+   less the full value of new bills, plus payments allocated to bills in
+   scope. Check returns, credits and corrections separately. Compare the
+   remaining difference with the gaps from step 6.
+8. Never add an absent bill back to the balance at A. Report the gap and the
+   residual, and withhold a verified balance while either is unexplained.
 
-Reconcile each bill against the intervening invoices, returns, credits,
-corrections and payment allocations. For a batch, match the joined document
-to its member invoices and count the bank debit only once. If a bill dated
-before the first cutoff is absent but paid later, flag the gap. Do not
-silently add it back. Report the residual and withhold a verified historical
-balance until the source of the difference is established.
+A synthetic example shows the pattern. The view at A lists Bill 1 with 10.00.
+Bill 2 of 7.00 has an earlier date and is missing. Between A and B an
+individual debit pays 4.00 on Bill 1, a batch pays 7.00 on Bill 2, and Bill 3
+of 5.00 is issued. The view at B lists 6.00 and 5.00. The residual is
+11.00 less 10.00, less 5.00, plus 11.00, which gives 7.00. It equals the batch
+allocation to Bill 2, the bill missing at A. This locates the gap. It does not
+explain why the view omitted the bill.
 
 ### Supplier cash out
 

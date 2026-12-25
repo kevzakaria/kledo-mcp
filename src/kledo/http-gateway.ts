@@ -3216,7 +3216,7 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
             ]
           } else {
             reportWarnings = [
-              'Native supplier aging summary. Historical invoice coverage is unverified. Check later batch payments and adjustments before treating this as a closing balance. Do not assume receivable bucket meanings.',
+              'Native supplier aging summary. Historical invoice coverage is unverified. Check later batch payments and adjustments before treating this as a closing balance. meta.complete covers pagination only, and an empty result does not establish a zero balance. Do not assume receivable bucket meanings.',
             ]
           }
           parameters.asOf = input.asOf

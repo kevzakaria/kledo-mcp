@@ -280,6 +280,9 @@ describe('Kledo MCP tool catalog', () => {
       /principal_statement with period and confirmed contactIds.*never add their totals.*difference as unknown/i,
     )
     expect(reportTool?.description).toMatch(/supplier_cash_out.*contactIds.*individual and batch/i)
+    expect(reportTool?.description).toMatch(
+      /aged_payable as a native summary only.*covers pagination only.*empty result does not establish a zero balance.*error means the data is unavailable/i,
+    )
     expect(reportTool?.description).toMatch(/expense_cash_out.*ledger event date/i)
     expect(reportTool?.description).toMatch(
       /sales_by_person.*grouped by or filtered to a salesperson.*sales_order_kpi.*deal intake.*not revenue.*income_by_customer.*group or rank customers.*dormant_customers.*not proof of churn.*receivable_by_invoice.*memo.*Reference.*item_price_analysis.*exact.*SKU.*sales_by_period.*time buckets/is,
