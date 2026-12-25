@@ -37,6 +37,7 @@ export const kledoReportNameSchema = z.enum([
   'supplier_cash_out',
   'payable_by_invoice',
   'payment_due_schedule',
+  'principal_statement',
   'expense_cash_out',
   'invoice_settlement',
   'aged_receivable',
@@ -344,6 +345,8 @@ const payableParameters = {
   asOf: isoDateSchema.describe('Today in Asia/Jakarta only. Defaults to today.').optional(),
 }
 
+const statementParameters = { ...payableParameters, period: periodSchema }
+
 const settlementParameters = {
   side: z.literal('sales'),
   dateBasis: z.literal('paid_date'),
@@ -388,6 +391,7 @@ export const kledoReportInputSchema = z.discriminatedUnion('report', [
   z.object({ report: z.literal('invoice_cash_in'), period: periodSchema }).strict(),
   z.object({ report: z.literal('payable_by_invoice'), ...payableParameters }).strict(),
   z.object({ report: z.literal('payment_due_schedule'), ...payableParameters }).strict(),
+  z.object({ report: z.literal('principal_statement'), ...statementParameters }).strict(),
   z.object({ report: z.literal('supplier_cash_out'), ...supplierParameters }).strict(),
   z.object({ report: z.literal('expense_cash_out'), period: periodSchema }).strict(),
   z.object({ report: z.literal('invoice_settlement'), ...settlementParameters }).strict(),
@@ -587,7 +591,7 @@ export const kledoReportToolInputSchema = z
       .describe('Required for sales_by_period and purchases_by_period. Find it with kledo_query entity=unit.')
       .optional(),
     contactIds: idsSchema
-      .describe('Exact contact IDs. supplier_cash_out, payable_by_invoice and payment_due_schedule require 1 to 100 distinct IDs that the user confirmed after kledo_query contact discovery.')
+      .describe('Exact contact IDs. supplier_cash_out, payable_by_invoice, payment_due_schedule and principal_statement require 1 to 100 distinct IDs that the user confirmed after kledo_query contact discovery.')
       .optional(),
     side: z.literal('sales').describe('Required only for invoice_settlement.').optional(),
     dateBasis: z
@@ -1364,6 +1368,38 @@ const supplierCashOutOutputSchema = z
   })
   .strict()
 
+const principalStatementOutputSchema = z.object({
+  report: z.literal('principal_statement'),
+  parameters: z.object({ ...statementParameters, asOf: isoDateSchema }).strict()
+    .describe('asOf dates the current balance. period covers payments by ledger date.'),
+  data: z.object({
+    currentPayable: payableByInvoiceOutputSchema.shape.data
+      .describe('Remaining balances today, after recorded payments. Future-dated bills are only in excludedFuture.'),
+    dueSchedule: z.object({
+      buckets: paymentDueScheduleOutputSchema.shape.data.shape.buckets,
+      dueDates: z.array(payableSummary.extend({
+        dueDate: isoDateSchema.nullable(),
+        bucket: dueBucketSchema,
+        invoiceIds: z.array(idSchema).min(1).max(500),
+      })).max(500),
+    }).strict().describe('The currentPayable bills split by due date. invoiceIds refer to currentPayable.invoices. Never add these totals to currentPayable.'),
+    paymentsInPeriod: supplierCashOutOutputSchema.shape.data
+      .describe('Verified purchase invoice debits in period. Each debit counts once.'),
+    historicalReconciliation: z.object({
+      status: z.literal('unavailable'),
+      reason: z.literal('no_verified_historical_balance_source'),
+      openingBalance: z.null(),
+      closingBalance: z.null(),
+      difference: z.null(),
+    }).strict().describe('null means unknown. Never report these values as zero.'),
+  }).strict(),
+  provenance: z.object({
+    currentPayable: payableByInvoiceOutputSchema.shape.provenance,
+    paymentsInPeriod: supplierCashOutOutputSchema.shape.provenance,
+  }).strict(),
+  meta: resultMetaSchema.extend({ source: z.literal('kledo_semantic_adapter') }),
+}).strict()
+
 const expenseCashOutOutputSchema = z
   .object({
     report: z.literal('expense_cash_out'),
@@ -1407,6 +1443,7 @@ const otherKledoReportOutputSchema = z
       'supplier_cash_out',
       'payable_by_invoice',
       'payment_due_schedule',
+      'principal_statement',
       'invoice_settlement',
       'sales_by_person',
       'sales_order_kpi',
@@ -1428,6 +1465,7 @@ export const kledoReportOutputSchema = z.discriminatedUnion('report', [
   customerCashInOutputSchema,
   payableByInvoiceOutputSchema,
   paymentDueScheduleOutputSchema,
+  principalStatementOutputSchema,
   invoiceSettlementOutputSchema,
   salesByPersonReportOutputSchema,
   salesOrderKpiReportOutputSchema,

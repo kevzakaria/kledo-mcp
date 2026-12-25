@@ -47,6 +47,7 @@ data returned by Kledo instead of inferring a parent from diagram position.
 | Current Supplier Payable | `GET /finance/purchaseInvoices` type 3 by contact | Current `due` on bills issued through today in Jakarta, with future bills separate | `kledo_report` with `payable_by_invoice` and explicit contact IDs |
 | Payment Due Schedule | Same scan as Current Supplier Payable | Current `due` grouped by `due_date`, with bills lacking one kept separate | `kledo_report` with `payment_due_schedule` and explicit contact IDs |
 | Supplier Cash Out | `GET /finance/bankTrans` by account, period and types 16 and 241 | Bank items link to `GET /finance/purchaseInvoices/{id}` or `GET /finance/joinedPurchaseInvoices/{id}` | `kledo_report` with `supplier_cash_out` and explicit contact IDs |
+| Principal Statement | Same reads as Supplier Cash Out and Current Supplier Payable | Current balance, due dates and period payments for the same contacts. Past balances are unknown. | `kledo_report` with `principal_statement`, a period and explicit contact IDs |
 | PP | Not exposed as a standalone list | Purchase Invoice `relations[]` and `transactions[]` | `purchase_invoice` get with `payment_events` |
 | Expense | `GET /finance/expenses` | `GET /finance/expenses/{id}` | `expense` query, then get by returned `id` |
 | Customer Cash In | `GET /finance/bankTrans` by account, period and types 17 and 23 | Invoice Cash In plus deposits matched to Sales Order `relations[]` and `transactions[]` via `GET /finance/orders/{id}` | `kledo_report` with `customer_cash_in` |

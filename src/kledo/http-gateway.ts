@@ -31,6 +31,7 @@ import {
   transactionIncludeEntities,
 } from './entities.js'
 import { errorForHttpStatus, KledoError } from './errors.js'
+import type { ReadCashDetail, ReadLedgerPage } from './cash-ledger.js'
 import { supplierCashOut } from './supplier-cash-out.js'
 import { expenseCashOut } from './expense-cash-out.js'
 import {
@@ -42,6 +43,7 @@ import { salesCashIn } from './invoice-cash-in.js'
 import { contactQueryWarnings, contactSearchText } from './contact-scope.js'
 import { payableByInvoice, payableDate } from './payable-by-invoice.js'
 import { paymentDueSchedule } from './payment-due-schedule.js'
+import { principalStatement, principalStatementWarnings } from './principal-statement.js'
 import { invoiceSettlement } from './invoice-settlement.js'
 import { assertConsistentPagination } from './pagination.js'
 import {
@@ -65,6 +67,22 @@ import {
   kledoReportOutputSchema,
   paymentEventOutputSchema,
 } from '../tools/schemas.js'
+
+const payableProvenance = {
+  endpoint: '/finance/purchaseInvoices',
+  basis: 'current_remaining',
+  timeZone: 'Asia/Jakarta',
+  invoiceDate: 'trans_date',
+  remaining: 'due',
+}
+const supplierPaymentProvenance = {
+  ledger: '/finance/bankTrans',
+  dateBasis: 'trans_date',
+  transactionTypeIds: ['16', '241'],
+  individualSource: '/finance/purchaseInvoices/{id}.relations',
+  batchSource: '/finance/joinedPurchaseInvoices/{id}.transactions',
+  allocationSource: '/finance/bankTrans/{id}.allocations',
+}
 
 const rawContactSchema = z
   .object({
@@ -2637,6 +2655,35 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
       let salesPersonFilter: { id: string; name?: string } | undefined
       let reportWarnings: readonly string[] = []
 
+      const readPayables = (contactIds: string[], asOf: string) =>
+        payableByInvoice(
+          contactIds,
+          asOf,
+          async (params) => {
+            const url = new URL('finance/purchaseInvoices', baseUrl)
+            url.search = params.toString()
+            return requestJson(url, signal)
+          },
+          invoiceBaseCurrency,
+        )
+      const readLedgerPage: ReadLedgerPage = async (resource, params, page) => {
+        const url = new URL(resource, baseUrl)
+        params.set('per_page', '100')
+        params.set('page', String(page))
+        url.search = params.toString()
+        const body = await requestJson(url, signal)
+        const result = rawEntityPageEnvelopeSchema.parse(body).data
+        if (result.current_page !== page || result.per_page !== 100) {
+          throw new KledoError('SCHEMA_MISMATCH', 'Unexpected cash ledger page')
+        }
+        assertConsistentPagination(result)
+        return result
+      }
+      const readCashDetail: ReadCashDetail = async (resource, id) => {
+        const body = await requestJson(new URL(`${resource}/${id}`, baseUrl), signal)
+        return rawEntityDetailEnvelopeSchema.parse(body).data
+      }
+
       switch (input.report) {
         case 'executive_summary': {
           if (!input.month) invalid('executive_summary requires month')
@@ -2678,16 +2725,7 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
           const asOf = payableDate(now())
           if (input.asOf !== undefined && input.asOf !== asOf)
             invalid(`${input.report} only supports today in Asia/Jakarta. Omit asOf for current balances.`)
-          const { data, pagesRead, rowsScanned } = await payableByInvoice(
-            input.contactIds,
-            asOf,
-            async (params) => {
-              const url = new URL('finance/purchaseInvoices', baseUrl)
-              url.search = params.toString()
-              return requestJson(url, signal)
-            },
-            invoiceBaseCurrency,
-          )
+          const { data, pagesRead, rowsScanned } = await readPayables(input.contactIds, asOf)
           const fetchedAt = now()
           if (payableDate(fetchedAt) !== asOf)
             throw new KledoError('SCHEMA_MISMATCH', 'The reporting day changed. Retry the current balance scan.')
@@ -2710,11 +2748,7 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
             parameters: { asOf, contactIds: input.contactIds },
             data: schedule ? paymentDueSchedule(data, asOf) : data,
             provenance: {
-              endpoint: '/finance/purchaseInvoices',
-              basis: 'current_remaining',
-              timeZone: 'Asia/Jakarta',
-              invoiceDate: 'trans_date',
-              remaining: 'due',
+              ...payableProvenance,
               pagesRead,
               rowsScanned,
             },
@@ -2724,6 +2758,42 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
               source: 'kledo_semantic_adapter',
               complete: true,
               warnings,
+            },
+          })
+        }
+        case 'principal_statement': {
+          const { contactIds, period } = input
+          const asOf = payableDate(now())
+          if (input.asOf !== undefined && input.asOf !== asOf)
+            invalid('principal_statement only supports today in Asia/Jakarta as asOf. Omit it for current balances.')
+          if (period.to > asOf)
+            invalid('principal_statement requires a payment period that ends on or before today in Asia/Jakarta')
+          // Read payments first so the later balances already include them.
+          const payments = await supplierCashOut(
+            contactIds,
+            period,
+            readLedgerPage,
+            readCashDetail,
+            invoiceBaseCurrency,
+          )
+          const { data: payable, pagesRead, rowsScanned } = await readPayables(contactIds, asOf)
+          const fetchedAt = now()
+          if (payableDate(fetchedAt) !== asOf)
+            throw new KledoError('SCHEMA_MISMATCH', 'The reporting day changed. Retry the statement.')
+          return kledoReportOutputSchema.parse({
+            report: input.report,
+            parameters: { contactIds, asOf, period },
+            data: principalStatement(payable, payments, asOf),
+            provenance: {
+              currentPayable: { ...payableProvenance, pagesRead, rowsScanned },
+              paymentsInPeriod: supplierPaymentProvenance,
+            },
+            meta: {
+              fetchedAt: fetchedAt.toISOString(),
+              ...(options.tenant ? { tenant: options.tenant } : {}),
+              source: 'kledo_semantic_adapter',
+              complete: true,
+              warnings: principalStatementWarnings(payable, payments),
             },
           })
         }
@@ -2785,23 +2855,8 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
                 : expenseCashOut
           const data = await readCash(
             input.period,
-            async (resource, params, page) => {
-              const url = new URL(resource, baseUrl)
-              params.set('per_page', '100')
-              params.set('page', String(page))
-              url.search = params.toString()
-              const body = await requestJson(url, signal)
-              const result = rawEntityPageEnvelopeSchema.parse(body).data
-              if (result.current_page !== page || result.per_page !== 100) {
-                throw new KledoError('SCHEMA_MISMATCH', 'Unexpected cash ledger page')
-              }
-              assertConsistentPagination(result)
-              return result
-            },
-            async (resource, id) => {
-              const body = await requestJson(new URL(`${resource}/${id}`, baseUrl), signal)
-              return rawEntityDetailEnvelopeSchema.parse(body).data
-            },
+            readLedgerPage,
+            readCashDetail,
             report === 'expense_cash_out' ? expenseBaseCurrency : invoiceBaseCurrency,
           )
           const warnings = ['Kledo ledger entries alone do not prove bank settlement.']
@@ -2835,12 +2890,7 @@ export function createKledoHttpGateway(options: CreateKledoHttpGatewayOptions): 
               ledger: '/finance/bankTrans',
               dateBasis: 'trans_date',
               ...(report === 'supplier_cash_out'
-                ? {
-                    transactionTypeIds: ['16', '241'],
-                    individualSource: '/finance/purchaseInvoices/{id}.relations',
-                    batchSource: '/finance/joinedPurchaseInvoices/{id}.transactions',
-                    allocationSource: '/finance/bankTrans/{id}.allocations',
-                  }
+                ? supplierPaymentProvenance
                 : customers
                   ? {
                       transactionTypeIds: ['17', '23'],

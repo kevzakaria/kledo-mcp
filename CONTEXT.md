@@ -110,6 +110,13 @@ Jakarta calendar days from today. Bills without a due date form their own
 group. A due date alone cannot establish planned or actual payments.
 _Avoid_: Payment plan, cash out forecast, Historical Supplier Aging
 
+**Principal Statement**:
+Current Supplier Payable, its Payment Due Schedule and Supplier Cash Out for
+one Supplier Contact Scope. The balance is as of today in Jakarta and the
+payments cover a separate ledger period. Opening balance, past closing
+balance and their difference are unknown.
+_Avoid_: Reconciled statement of account, netted balance, historical closing
+
 **Historical Supplier Aging**:
 Kledo's view of supplier balances grouped by age at a requested cutoff.
 A later batch payment can involve bills missing from an earlier view.

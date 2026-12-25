@@ -56,7 +56,8 @@ cannot establish a zero balance. For dated cash movements, use
 
 One supplier can appear in Kledo as several contacts, for example one per
 branch or one per spelling. Settle the exact contact IDs before running
-`supplier_cash_out`, `payable_by_invoice` or `payment_due_schedule`.
+`supplier_cash_out`, `payable_by_invoice`, `payment_due_schedule` or
+`principal_statement`.
 Use the source build for `isVendor`, the contact warnings and the
 [legal prefix handling](#legal-prefixes-in-contact-searches).
 
@@ -84,7 +85,7 @@ Use the source build for `isVendor`, the contact warnings and the
    back with different details, read it with `kledo_get` and show the conflict.
 5. Show every candidate with the fields below and ask the user which ones
    belong. Ask about each branch and each similar name.
-6. Pass the confirmed IDs as `contactIds`. The three supplier reports accept
+6. Pass the confirmed IDs as `contactIds`. The four supplier reports accept
    1 to 100 distinct IDs.
 
 | Field | Meaning |
@@ -406,8 +407,10 @@ The inclusive period applies to the cash and bank posting date.
    operating, investing and financing flows reconcile opening to closing
    cash in `cash_flow`? Which commitments fall due before the next collection?
 
-These questions span multiple sources. There is no single principal report.
-When a source cannot establish historical balances or batch allocations,
+These questions span multiple sources. For one supplier,
+[`principal_statement`](#principal-statement) covers the current balance, the
+payments in a period and the due dates. Questions about opening balances,
+past closing balances and residuals remain open. When a source cannot establish historical balances or batch allocations,
 identify the missing evidence and leave those totals unconfirmed.
 
 ### Current supplier payables
@@ -610,6 +613,83 @@ the 1 to 100 confirmed string IDs and an inclusive posting period to
   links, conflicting evidence, unmatched allocations, fees, withholding
   and mixed or converted currencies fail the report without partial results.
 
+### Principal statement
+
+Use the source build for this report. It answers how much you owe one
+principal today, what you paid during a period and which bills fall due when.
+Settle the [supplier contact scope](#supplier-contact-scope) first and pass
+the 1 to 100 confirmed string IDs.
+
+```json
+{
+  "report": "principal_statement",
+  "contactIds": ["71", "72"],
+  "period": { "from": "2026-03-01", "to": "2026-03-31" }
+}
+```
+
+`period` is the inclusive ledger period for payments. It must end on or
+before today in Asia/Jakarta. The balance is always as of today, also when
+the period lies in the past. Omit `asOf` or set it to today.
+
+| Section of `data` | Contents |
+| --- | --- |
+| `currentPayable` | Same data as [`payable_by_invoice`](#current-supplier-payables), with every open bill, totals per currency and per contact, and `excludedFuture` |
+| `dueSchedule` | The same six buckets and due dates as [`payment_due_schedule`](#payment-due-schedule). `invoiceIds` point to `currentPayable.invoices` |
+| `paymentsInPeriod` | Same data as [`supplier_cash_out`](#supplier-cash-out), with individual and batch totals and the allocations of each debit |
+| `historicalReconciliation` | Always `unavailable`, with a reason and null balances |
+
+Shortened example for one partially paid bill:
+
+```json
+{
+  "currentPayable": {
+    "invoiceCount": 1,
+    "totalsByCurrency": [{ "amount": "10.25", "currency": "IDR" }],
+    "invoices": [{ "id": "301", "contactId": "71", "documentNumber": "PI/FIXTURE/1", "dueDate": "2026-03-15" }]
+  },
+  "dueSchedule": {
+    "dueDates": [{ "dueDate": "2026-03-15", "bucket": "overdue", "invoiceCount": 1, "invoiceIds": ["301"] }]
+  },
+  "paymentsInPeriod": {
+    "eventCount": 1,
+    "total": { "amount": "7.00", "currency": "IDR" },
+    "events": [{ "id": "201", "paymentNumber": "PP/FIXTURE/1", "allocations": [{ "invoiceId": "301" }] }]
+  },
+  "historicalReconciliation": {
+    "status": "unavailable",
+    "reason": "no_verified_historical_balance_source",
+    "openingBalance": null,
+    "closingBalance": null,
+    "difference": null
+  }
+}
+```
+
+- Balances already reflect recorded payments. Never add or subtract
+  `paymentsInPeriod` and `currentPayable`. The due schedule splits the same
+  bills, so its totals add nothing to the balance.
+- Null values in `historicalReconciliation` mean unknown. Never present them
+  as zero or derive them from the other sections. Returns, credits and other
+  adjustments also change balances and are not listed here.
+- The statement covers payables only. Report receivables from the same
+  principal separately and never offset them. Purchase order deposits,
+  expenses and transfers are excluded.
+- Coverage ends at the given contact IDs and the invoices and accounts the
+  token can see. `meta.complete` means that both reads finished. It cannot
+  prove that the contact list is complete. `excludedInvalidCount` counts
+  ledger entries that Kledo marks invalid.
+- The server reads payments first and balances second. A payment posted between
+  reads may already reduce a balance without appearing in the payment list.
+  Rerun the report if entries changed during the scan.
+- The ledger scan allows 100 accounts, 100 payments and 250 reads. The
+  invoice scan allows 100 pages and 500 open bills. Any
+  failure in either read, or a new day in Jakarta before both finish, returns
+  an error without a partial statement.
+- An unknown payable currency withholds the affected totals. Payments in
+  mixed or converted currencies fail the report. See
+  [invoice currency](configuration.md#invoice-report-currency).
+
 ### Expense payments
 
 Use `kledo_report` with `expense_cash_out` to find expense payments recorded
@@ -772,7 +852,7 @@ with `SCHEMA_MISMATCH`, the same as any other unexpected field shape.
 
 ## Report catalog
 
-The 23 report names below are values of the `report` argument to
+The 24 report names below are values of the `report` argument to
 `kledo_report`. Choose the date and source that match the question.
 
 | Question | Report | Basis |
@@ -782,6 +862,7 @@ The 23 report names below are values of the `report` argument to
 | How much did customers pay including deposits? | [`customer_cash_in`](#customer-cash-in) | Invoice receipts plus sales order deposits by ledger date |
 | Which supplier bills remain open? | [`payable_by_invoice`](#current-supplier-payables) | Current remaining amounts with future bills separate |
 | When do open supplier bills fall due? | [`payment_due_schedule`](#payment-due-schedule) | Current remaining amounts by due date and bucket |
+| What do we owe a principal, what did we pay and what is due when? | [`principal_statement`](#principal-statement) | Current balances and due dates plus payments by ledger date |
 | How much went to selected suppliers? | [`supplier_cash_out`](#supplier-cash-out) | Individual and batch purchase payments by ledger date |
 | How much went toward expenses? | [`expense_cash_out`](#expense-payments) | Expense payments by ledger date |
 
@@ -803,6 +884,7 @@ establish a balance per bill.
 - `supplier_cash_out`
 - `payable_by_invoice`
 - `payment_due_schedule`
+- `principal_statement`
 - `aged_receivable`
 - `receivable_by_invoice`
 - `aged_payable`
@@ -828,6 +910,8 @@ The MCP client chooses a tool. Users do not need to know Kledo endpoint names.
 | "Which bills do we still owe this supplier?" | Resolve supplier contacts, then `kledo_report` with `payable_by_invoice` and `contactIds` |
 | "What falls due to this supplier in the next 7 days?" | Resolve supplier contacts, then `kledo_report` with `payment_due_schedule` and `contactIds` |
 | "How much did we pay this supplier including batches?" | Resolve supplier contacts, then `kledo_report` with `supplier_cash_out`, `period` and `contactIds` |
+| "What do we owe this principal, what did we pay this month and what is due next?" | Resolve supplier contacts, then `kledo_report` with `principal_statement`, `period` and `contactIds` |
+| "What was our balance with this supplier at the end of last year?" | Explain that no verified source exists. Offer [`aged_payable`](#historical-supplier-aging) as Kledo's own summary |
 | "How much did customers pay including order deposits?" | `kledo_report` with `customer_cash_in` and a period |
 | "How much cash did we receive on sales invoices last month?" | `kledo_report` with `invoice_cash_in` and a period |
 | "When was INV/FIXTURE/462 settled?" | `kledo_get` by `documentNumber`, then read `settledOn` |
@@ -880,7 +964,7 @@ The catalog describes this source checkout. Check the connected server's
   Sales Invoice only;
 - Sales Invoice can opt into one bounded embedded PDF resource with safe
   metadata; the opaque upstream print locator is never returned or logged;
-- `kledo_report` routes 12 native reports plus the `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `payment_due_schedule`, `expense_cash_out`, `sales_order_kpi`,
+- `kledo_report` routes 12 native reports plus the `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `payment_due_schedule`, `principal_statement`, `expense_cash_out`, `sales_order_kpi`,
   `dormant_customers`, `receivable_by_invoice`, and `item_price_analysis`
   semantic adapters;
 - paginated reports return signed cursors and non-paginated statements are never
@@ -889,7 +973,7 @@ The catalog describes this source checkout. Check the connected server's
   money as decimal strings.
 
 Most native report payloads remain Kledo-shaped JSON because the public OpenAPI
-document does not define their internal rows. `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `payment_due_schedule`, `sales_by_person`, `expense_cash_out`,
+document does not define their internal rows. `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `payment_due_schedule`, `principal_statement`, `sales_by_person`, `expense_cash_out`,
 `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and `item_price_analysis` are
 strictly validated adapters.
 The dormancy adapter fully consumes two bounded `incomePerCustomer` windows,
