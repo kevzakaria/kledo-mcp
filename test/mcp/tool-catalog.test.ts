@@ -119,6 +119,13 @@ describe('Kledo MCP tool catalog', () => {
       /in is allowed only for.*productId.*product\.categoryId.*bank_transaction\.transactionType.*sales_invoice\.salesPersonId.*sales_order\.statusId.*warehouseId.*purchase_invoice.*sales_quote/is,
     )
     expect(queryTool?.description).toMatch(/ID filter operations default to eq only/i)
+    expect(queryTool?.description).toMatch(
+      /supplier report.*archived eq true.*leave out the typeId filter.*hasMore is false.*leading PT.*normalizeSupplierName to false.*exact id.*isVendor.*confirmed ids as contactIds/is,
+    )
+    expect(queryProperties?.normalizeSupplierName).toMatchObject({
+      type: 'boolean',
+      description: expect.stringMatching(/contact searches only.*set false.*as typed/i),
+    })
     expect(sortField?.enum).toEqual([
       'transactionDate',
       'statusId',
@@ -267,6 +274,7 @@ describe('Kledo MCP tool catalog', () => {
     expect(reportTool?.description).toMatch(/customer_cash_in.*invoice payments and sales order deposits/i)
     expect(reportTool?.description).toMatch(/invoice_cash_in.*net sales invoice receipts.*withholding/i)
     expect(reportTool?.description).toMatch(/payable_by_invoice.*contactIds.*today in Asia\/Jakarta/i)
+    expect(reportTool?.description).toMatch(/every supplier report.*contactIds the user confirmed/i)
     expect(reportTool?.description).toMatch(/payment_due_schedule.*fall due.*not a payment plan/i)
     expect(reportTool?.description).toMatch(/supplier_cash_out.*contactIds.*individual and batch/i)
     expect(reportTool?.description).toMatch(/expense_cash_out.*ledger event date/i)

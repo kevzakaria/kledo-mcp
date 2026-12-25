@@ -173,8 +173,19 @@ diterima, satu kali saja.
 
 ### Pembayaran supplier
 
-Cari seluruh kontak supplier dengan `kledo_query` untuk `contact`. Periksa
-nama perusahaan dan cabang, lalu kirim `contactIds` dan `period` ke
+Satu supplier bisa punya beberapa kontak dan cabang. Cari semuanya dengan
+`kledo_query` untuk `contact`, termasuk kontak yang diarsipkan. Awalan PT
+atau CV otomatis dilepas saat mencari, jadi `PT. Vendor Demo` bisa juga menemukan
+`Vendor Demo` dan `PT Vendor Demo`. Hasilnya bisa memuat perusahaan lain.
+Coba juga singkatan, tanda baca, dan nama cabang yang berbeda. Baca semua
+halaman, lalu cek `isVendor` dan `archived`.
+AI menampilkan daftar kandidat dan Anda memilih ID yang benar. Ikuti
+[langkah memilih kontak supplier](docs/tool-reference.md#supplier-contact-scope).
+Gunakan `normalizeSupplierName: false` untuk mempertahankan awalan saat mencari.
+Versi npm 0.6.0 belum mendukung `isVendor` atau normalisasi otomatis. Di versi
+itu, ketik nama inti tanpa awalan secara manual.
+
+Kirim `contactIds` yang sudah dikonfirmasi beserta `period` ke
 [`supplier_cash_out`](docs/tool-reference.md#supplier-cash-out) melalui
 `kledo_report`. Hasilnya memisahkan pembayaran individual dan gabungan
 berdasarkan tanggal debit, termasuk cicilan invoice lama. DP pembelian,

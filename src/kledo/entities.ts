@@ -604,11 +604,14 @@ export function normalizeEntityItem(
   switch (entity) {
     case 'contact': {
       const contact = rawContactRecordSchema.parse(value)
+      const typeIds = (contact.type_ids ?? []).map(id)
       return {
         kind: entity,
         ...contactName(contact),
         groupId: contact.group_id === null || contact.group_id === undefined ? null : id(contact.group_id),
-        typeIds: (contact.type_ids ?? []).map(id),
+        typeIds,
+        // Dual-role contacts can have a singular type_id outside their list of roles.
+        isVendor: typeIds.length ? typeIds.includes('1') : null,
         archived: flag(contact.is_archive),
       }
     }

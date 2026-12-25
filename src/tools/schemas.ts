@@ -119,6 +119,7 @@ const KLEDO_QUERY_PROJECTION_FIELDS = [
   'personName',
   'groupId',
   'typeIds',
+  'isVendor',
   'archived',
   'code',
   'name',
@@ -169,7 +170,7 @@ const KLEDO_QUERY_PROJECTION_COMPATIBILITY = [
   'sales_invoice,sales_order=reference,transactionDate,dueDate,shippingDate,party,memo,statusId,total,remaining,paymentState,unbilled,sourceUpdatedAt,bankAccount,transactionType,salesPerson,tags;',
   'sales_invoice also accepts settledOn;',
   'purchase_invoice,purchase_order,sales_delivery,purchase_delivery,sales_quote,purchase_quote,bank_transaction,expense=reference,transactionDate,dueDate,shippingDate,party,memo,statusId,total,remaining,paymentState,unbilled,sourceUpdatedAt,bankAccount,transactionType;',
-  'contact=displayName,companyName,personName,groupId,typeIds,archived;',
+  'contact=displayName,companyName,personName,groupId,typeIds,isVendor,archived;',
   'product=code,name,category,canSell,canPurchase,tracked,basePrice,salePrice;',
   'account=code,name,category,balance,archived;',
   'warehouse=name,archived; unit=name; kind,id are always included.',
@@ -211,6 +212,10 @@ export const kledoQueryInputSchema = z
   .object({
     entity: kledoEntitySchema,
     search: z.string().trim().min(1).max(200).optional(),
+    normalizeSupplierName: z
+      .boolean()
+      .describe('Contact searches only. By default one leading PT, PT., CV or CV. is left out of search. Set false to search the text as typed.')
+      .optional(),
     filters: z
       .array(
         z
@@ -581,7 +586,9 @@ export const kledoReportToolInputSchema = z
     unitId: idSchema
       .describe('Required for sales_by_period and purchases_by_period. Find it with kledo_query entity=unit.')
       .optional(),
-    contactIds: idsSchema.optional(),
+    contactIds: idsSchema
+      .describe('Exact contact IDs. supplier_cash_out, payable_by_invoice and payment_due_schedule require 1 to 100 distinct IDs that the user confirmed after kledo_query contact discovery.')
+      .optional(),
     side: z.literal('sales').describe('Required only for invoice_settlement.').optional(),
     dateBasis: z
       .enum(['trans_date', 'shipping_date', 'paid_date'])

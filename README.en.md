@@ -182,8 +182,19 @@ includes `invoice_cash_in`. Count deposits once when received.
 
 ### Supplier payments
 
-Find all supplier contacts with `kledo_query` on `contact`. Check companies
-and branches, then pass `contactIds` and `period` to `kledo_report` with
+One supplier can have several contacts and branches. Find them all with
+`kledo_query` on `contact`, including archived contacts. The search leaves
+out a leading PT or CV, so `PT. Vendor Demo` can also find `Vendor Demo` and
+`PT Vendor Demo`. Results can include other companies. Try abbreviations,
+punctuation and branch names that differ too. Read every page, then check
+`isVendor` and `archived`. The AI lists the candidates and you choose the
+correct IDs. Follow the
+[supplier contact steps](docs/tool-reference.md#supplier-contact-scope).
+Set `normalizeSupplierName: false` to keep the prefix in the search.
+The `isVendor` field and automatic prefix handling are unavailable in
+npm 0.6.0. On that version, enter the name without its prefix manually.
+
+Pass the confirmed `contactIds` and `period` to `kledo_report` with
 [`supplier_cash_out`](docs/tool-reference.md#supplier-cash-out). It separates
 individual and batch payments by debit date, including instalments on older
 invoices. It excludes purchase deposits, expenses and transfers.

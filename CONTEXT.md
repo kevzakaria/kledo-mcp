@@ -81,6 +81,23 @@ _Avoid_: Purchase Order, Purchase Invoice
 A vendor billing document that creates or settles a payable.
 _Avoid_: Purchase Payment
 
+**Vendor Contact**:
+A Kledo contact whose `typeIds` include `1`. It can also be a customer (`3`)
+at the same time. Without any type its vendor status is unknown.
+_Avoid_: Singular contact type, contact with a purchase invoice
+
+**Supplier Search Name**:
+The text a contact search sends to Kledo after leaving out one leading legal
+prefix (PT or CV). Stored and displayed names keep their prefix. A match
+establishes a candidate and the user confirms its identity.
+_Avoid_: Company name, confirmed supplier
+
+**Supplier Contact Scope**:
+The exact contact IDs a user confirmed as one supplier for a report,
+including its branches and archived contacts where they belong. Similar
+names stay candidates until the user confirms them.
+_Avoid_: Name match, merged contact, customer balance offset
+
 **Current Supplier Payable**:
 The positive remaining balance on a visible Purchase Invoice issued through
 today in Jakarta. Future-dated bills are separate. A later payment can
