@@ -78,7 +78,7 @@ for the generated bearer token.
 
 ### Invoice report currency
 
-`KLEDO_INVOICE_BASE_CURRENCY` applies to `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice` and `payment_due_schedule`.
+`KLEDO_INVOICE_BASE_CURRENCY` applies to `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `payment_due_schedule` and `principal_statement`.
 Verify the tenant's base currency and the currency displayed in the invoice
 settlement report, purchase invoices and cash ledger before setting it. Recheck it when changing tenants.
 A base marker (ID zero), unit exchange rate and no other currency indicators

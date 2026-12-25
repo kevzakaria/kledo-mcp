@@ -232,14 +232,14 @@ describe('vendor contact scope', () => {
     )
   })
 
-  it.each(['payable_by_invoice', 'payment_due_schedule', 'supplier_cash_out'])(
+  it.each(['payable_by_invoice', 'payment_due_schedule', 'supplier_cash_out', 'principal_statement'])(
     'rejects names, repeats and missing scope for %s before any request',
     async (report) => {
       const period = { from: '2026-12-01', to: '2026-12-10' }
       for (const contactIds of [undefined, [], ['801', '801'], ['Vendor Demo'], [' 801']]) {
         const result = await client.callTool({
           name: 'kledo_report',
-          arguments: { report, contactIds, ...(report === 'supplier_cash_out' ? { period } : {}) },
+          arguments: { report, contactIds, ...(report.startsWith('pay') ? {} : { period }) },
         })
         expect(result.isError).toBe(true)
       }

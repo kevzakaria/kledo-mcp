@@ -353,7 +353,7 @@ bytes are included in the final frame budget calculation.
   event is returned.
 - Native report rows remain Kledo-shaped when their schema is undocumented,
   except for explicitly validated adapters such as `sales_by_person`,
-  `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `payment_due_schedule`, `expense_cash_out`, `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and
+  `invoice_settlement`, `invoice_cash_in`, `customer_cash_in`, `supplier_cash_out`, `payable_by_invoice`, `payment_due_schedule`, `principal_statement`, `expense_cash_out`, `sales_order_kpi`, `dormant_customers`, `receivable_by_invoice`, and
   `item_price_analysis`.
 - `sales_by_person` validates Kledo's current flat response, keeps nested user
   PII out of normalized output, and applies the signed cursor locally because
@@ -414,6 +414,17 @@ bytes are included in the final frame budget calculation.
   `allocations[]` to member invoices by ID and number, independent of order.
   The sum of allocations must equal the debit magnitude. A joined invoice
   can receive instalments. Its entire balance is never added to cash out.
+- `principal_statement` runs the `supplier_cash_out` read and then the
+  `payable_by_invoice` scan with the same contact IDs. It groups that scan
+  into the due schedule in memory. All checks, limits and failures of both
+  reads apply, and either failure stops the statement. An allocation to an
+  open bill must agree with it on contact, number, date and known currency.
+  The payment period must end by today in Jakarta, and a change of Jakarta
+  day during the reads fails. Kledo offers no atomic snapshot across the two
+  reads. Reading balances last means a payment posted in between can lower a
+  balance and be missing from the payments. No verified source exists for
+  past balances, so `historicalReconciliation` is always `unavailable`
+  with null values.
 - `expense_cash_out` enumerates category 1 accounts from `/finance/accounts`
   and reads `/finance/bankTrans` by account, date and transaction type 15.
   It counts `valid: false` entries separately. Valid debits must have

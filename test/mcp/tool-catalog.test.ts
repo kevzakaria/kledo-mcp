@@ -276,6 +276,9 @@ describe('Kledo MCP tool catalog', () => {
     expect(reportTool?.description).toMatch(/payable_by_invoice.*contactIds.*today in Asia\/Jakarta/i)
     expect(reportTool?.description).toMatch(/every supplier report.*contactIds the user confirmed/i)
     expect(reportTool?.description).toMatch(/payment_due_schedule.*fall due.*not a payment plan/i)
+    expect(reportTool?.description).toMatch(
+      /principal_statement with period and confirmed contactIds.*never add their totals.*difference as unknown/i,
+    )
     expect(reportTool?.description).toMatch(/supplier_cash_out.*contactIds.*individual and batch/i)
     expect(reportTool?.description).toMatch(/expense_cash_out.*ledger event date/i)
     expect(reportTool?.description).toMatch(
@@ -294,6 +297,7 @@ describe('Kledo MCP tool catalog', () => {
           'supplier_cash_out',
           'payable_by_invoice',
           'payment_due_schedule',
+          'principal_statement',
           'expense_cash_out',
           'invoice_settlement',
           'customer_cash_in',
@@ -328,6 +332,15 @@ describe('Kledo MCP tool catalog', () => {
         }>
       }
     ).oneOf
+    const statementOutput = reportOutputVariants?.find(
+      (variant) => variant.properties?.report?.const === 'principal_statement',
+    )
+    expect(Object.keys(statementOutput?.properties?.data?.properties ?? {})).toEqual([
+      'currentPayable',
+      'dueSchedule',
+      'paymentsInPeriod',
+      'historicalReconciliation',
+    ])
     const salesByPersonOutput = reportOutputVariants?.find(
       (variant) => variant.properties?.report?.const === 'sales_by_person',
     )
