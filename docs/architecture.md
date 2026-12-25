@@ -403,8 +403,12 @@ bytes are included in the final frame budget calculation.
   contribute only a separate count and totals.
 - `aged_payable` routes `asOf`, pagination and optional warehouse IDs to
   `GET /reportings/agedPayable`. Every page carries a warning about
-  historical coverage. A final page completes pagination only. The native
-  row schema, warehouse scope and treatment of later payments require
+  historical coverage. A final page completes pagination only. Cursors are
+  bound to the date, warehouse selection and page size. Denied requests and
+  internally inconsistent pages return an error. Empty rows require a zero
+  total. The client must compare totals across pages because each response
+  is validated independently. The native row schema, warehouse scope and
+  treatment of later payments require
   separate evidence. See [historical supplier aging](tool-reference.md#historical-supplier-aging).
 - `supplier_cash_out` selects valid type 16 and 241 debits by ledger date
   and exact contact ID before reading details. A type 16 item identifies a
